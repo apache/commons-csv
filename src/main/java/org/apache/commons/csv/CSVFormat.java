@@ -3263,7 +3263,6 @@ public final class CSVFormat implements Serializable {
      *
      * @param recordSeparator The record separator to use for output.
      * @return A new CSVFormat that is equal to this but with the specified output record separator
-     * @throws IllegalArgumentException if recordSeparator is none of CR, LF or CRLF
      * @deprecated Use {@link Builder#setRecordSeparator(String)}
      */
     @Deprecated
