@@ -572,7 +572,11 @@ class CSVParserTest {
     void testEmptyFile() throws Exception {
         try (CSVParser parser = CSVParser.parse(Paths.get("src/test/resources/org/apache/commons/csv/empty.txt"), StandardCharsets.UTF_8,
                 CSVFormat.DEFAULT)) {
+            assertEquals(0, parser.getCurrentLineNumber());
             assertNull(parser.nextRecord());
+            assertEquals(0, parser.getCurrentLineNumber());
+            assertNull(parser.nextRecord());
+            assertEquals(0, parser.getCurrentLineNumber());
         }
     }
 
@@ -621,7 +625,11 @@ class CSVParserTest {
     @Test
     void testEmptyString() throws Exception {
         try (CSVParser parser = CSVParser.parse("", CSVFormat.DEFAULT)) {
+            assertEquals(0, parser.getCurrentLineNumber());
             assertNull(parser.nextRecord());
+            assertEquals(0, parser.getCurrentLineNumber());
+            assertNull(parser.nextRecord());
+            assertEquals(0, parser.getCurrentLineNumber());
         }
     }
 
