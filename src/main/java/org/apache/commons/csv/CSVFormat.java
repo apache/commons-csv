@@ -2720,7 +2720,29 @@ public final class CSVFormat implements Serializable {
      */
     @SuppressWarnings("resource")
     public CSVPrinter print(final Path out, final Charset charset) throws IOException {
-        return print(Files.newBufferedWriter(out, charset));
+        return printWithOwnedWriter(Files.newBufferedWriter(out, charset));
+    }
+
+    /**
+     * Creates a printer for a writer opened by the path overload, closing the writer if construction fails.
+     *
+     * @param out The writer to pass to the printer.
+     * @return A printer to the writer.
+     * @throws IOException If the optional header comments or header cannot be printed.
+     */
+    CSVPrinter printWithOwnedWriter(final Writer out) throws IOException {
+        try {
+            return print(out);
+        } catch (final IOException | RuntimeException | Error creationFailure) {
+            try {
+                out.close();
+            } catch (final IOException | RuntimeException | Error closeFailure) {
+                if (closeFailure != creationFailure) {
+                    creationFailure.addSuppressed(closeFailure);
+                }
+            }
+            throw creationFailure;
+        }
     }
 
     /**
