@@ -38,6 +38,7 @@ import java.util.Objects;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Stream;
 
+import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.function.IOStream;
 
 /**
@@ -129,6 +130,9 @@ public final class CSVPrinter implements Flushable, Closeable {
 
     /**
      * Closes the underlying stream with an optional flush first.
+     * <p>
+     * If flushing fails, an attempt is still made to close the stream. A distinct failure from closing is suppressed on the flush failure.
+     * </p>
      *
      * @param flush whether to flush before the actual close.
      * @throws IOException
@@ -137,12 +141,22 @@ public final class CSVPrinter implements Flushable, Closeable {
      * @see CSVFormat#getAutoFlush()
      */
     public void close(final boolean flush) throws IOException {
-        if (flush || format.getAutoFlush()) {
-            flush();
+        final Closeable closeable = appendable instanceof Closeable ? (Closeable) appendable : null;
+        try {
+            if (flush || format.getAutoFlush()) {
+                flush();
+            }
+        } catch (final IOException | RuntimeException | Error flushFailure) {
+            try {
+                IOUtils.close(closeable);
+            } catch (final IOException | RuntimeException | Error closeFailure) {
+                if (closeFailure != flushFailure) {
+                    flushFailure.addSuppressed(closeFailure);
+                }
+            }
+            throw flushFailure;
         }
-        if (appendable instanceof Closeable) {
-            ((Closeable) appendable).close();
-        }
+        IOUtils.close(closeable);
     }
 
     /**
