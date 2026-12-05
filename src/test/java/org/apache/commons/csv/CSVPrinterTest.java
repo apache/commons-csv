@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -78,6 +79,31 @@ import org.junit.jupiter.params.provider.ValueSource;
  * Tests {@link CSVPrinter}.
  */
 class CSVPrinterTest {
+
+    private static final class FlushFailingWriter extends Writer {
+
+        private final IOException flushFailure = new IOException("flush failed");
+        private IOException closeFailure;
+        private int closeCount;
+
+        @Override
+        public void close() throws IOException {
+            closeCount++;
+            if (closeFailure != null) {
+                throw closeFailure;
+            }
+        }
+
+        @Override
+        public void flush() throws IOException {
+            throw flushFailure;
+        }
+
+        @Override
+        public void write(final char[] buffer, final int offset, final int length) {
+            // These tests only exercise the writer lifecycle.
+        }
+    }
 
     private static final int TABLE_RECORD_COUNT = 2;
     private static final int TABLE_AND_HEADER_RECORD_COUNT = TABLE_RECORD_COUNT + 1;
@@ -347,6 +373,39 @@ class CSVPrinterTest {
             assertEquals(0, printer.getRecordCount());
             verify(writer, times(1)).flush();
         }
+    }
+
+    @Test
+    void testCloseWithFlushIOExceptionStillCloses() throws IOException {
+        final FlushFailingWriter writer = new FlushFailingWriter();
+        @SuppressWarnings("resource")
+        final CSVPrinter printer = new CSVPrinter(writer, CSVFormat.DEFAULT);
+        assertSame(writer.flushFailure, assertThrows(IOException.class, () -> printer.close(true)));
+        assertEquals(1, writer.closeCount);
+    }
+
+    @Test
+    void testCloseWithAutoFlushIOExceptionStillCloses() throws IOException {
+        final FlushFailingWriter writer = new FlushFailingWriter();
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setAutoFlush(true).get();
+        @SuppressWarnings("resource")
+        final CSVPrinter printer = new CSVPrinter(writer, format);
+        assertSame(writer.flushFailure, assertThrows(IOException.class, printer::close));
+        assertEquals(1, writer.closeCount);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testCloseWithBothFlushAndCloseIOException(final boolean sameFailure) throws IOException {
+        final FlushFailingWriter writer = new FlushFailingWriter();
+        writer.closeFailure = sameFailure ? writer.flushFailure : new IOException("close failed");
+        @SuppressWarnings("resource")
+        final CSVPrinter printer = new CSVPrinter(writer, CSVFormat.DEFAULT);
+        final IOException actual = assertThrows(IOException.class, () -> printer.close(true));
+        assertSame(writer.flushFailure, actual);
+        assertEquals(1, writer.closeCount);
+        final Throwable[] expected = sameFailure ? new Throwable[0] : new Throwable[] {writer.closeFailure};
+        assertArrayEquals(expected, actual.getSuppressed());
     }
 
     @Test
