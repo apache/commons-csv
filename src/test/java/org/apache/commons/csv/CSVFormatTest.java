@@ -30,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -43,6 +44,7 @@ import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.io.Reader;
 import java.io.StringReader;
+import java.io.Writer;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -56,6 +58,8 @@ import java.util.concurrent.TimeUnit;
 
 import org.apache.commons.csv.CSVFormat.Builder;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests {@link CSVFormat}.
@@ -68,6 +72,38 @@ class CSVFormatTest {
 
     public enum Header {
         Name, Email, Phone
+    }
+
+    private static final class RecordingWriter extends Writer {
+
+        private final IOException writeFailure;
+        private final IOException closeFailure;
+        private int closeCount;
+
+        RecordingWriter(final IOException writeFailure, final IOException closeFailure) {
+            this.writeFailure = writeFailure;
+            this.closeFailure = closeFailure;
+        }
+
+        @Override
+        public void close() throws IOException {
+            closeCount++;
+            if (closeFailure != null) {
+                throw closeFailure;
+            }
+        }
+
+        @Override
+        public void flush() {
+            // no-op
+        }
+
+        @Override
+        public void write(final char[] buffer, final int offset, final int length) throws IOException {
+            if (writeFailure != null) {
+                throw writeFailure;
+            }
+        }
     }
 
     private static void assertNotEqualsFlip(final Object right, final Object left) {
@@ -910,6 +946,38 @@ class CSVFormatTest {
         final String formatStr = format.format("A", "B");
         assertNotNull(formatStr);
         assertFalse(formatStr.endsWith("null"));
+    }
+
+    @Test
+    void testPrintBorrowedWriterLeavesOwnershipOnConstructionFailure() {
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setHeader("A").get();
+        final IOException writeFailure = new IOException("header write failed");
+        final RecordingWriter writer = new RecordingWriter(writeFailure, null);
+        assertSame(writeFailure, assertThrows(IOException.class, () -> format.print(writer)));
+        assertEquals(0, writer.closeCount);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testPrintOwnedWriterClosesAfterHeaderFailure(final boolean sameFailure) {
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setHeader("A").get();
+        final IOException writeFailure = new IOException("header write failed");
+        final IOException closeFailure = sameFailure ? writeFailure : new IOException("close failed");
+        final RecordingWriter writer = new RecordingWriter(writeFailure, closeFailure);
+        final IOException actual = assertThrows(IOException.class, () -> format.printWithOwnedWriter(writer));
+        assertSame(writeFailure, actual);
+        assertEquals(1, writer.closeCount);
+        assertArrayEquals(sameFailure ? new Throwable[0] : new Throwable[] {closeFailure}, actual.getSuppressed());
+    }
+
+    @Test
+    void testPrintOwnedWriterTransfersOwnershipOnSuccess() throws IOException {
+        final RecordingWriter writer = new RecordingWriter(null, null);
+        try (CSVPrinter printer = CSVFormat.DEFAULT.printWithOwnedWriter(writer)) {
+            printer.printRecord("value");
+            assertEquals(0, writer.closeCount);
+        }
+        assertEquals(1, writer.closeCount);
     }
 
     @Test
