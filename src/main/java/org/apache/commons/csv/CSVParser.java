@@ -50,7 +50,9 @@ import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
 import org.apache.commons.io.Charsets;
-import org.apache.commons.io.IOUtils;
+import org.apache.commons.io.build.AbstractOrigin.FileOrigin;
+import org.apache.commons.io.build.AbstractOrigin.PathOrigin;
+import org.apache.commons.io.build.AbstractOrigin.URIOrigin;
 import org.apache.commons.io.build.AbstractStreamBuilder;
 import org.apache.commons.io.function.IOSupplier;
 import org.apache.commons.io.function.Uncheck;
@@ -168,9 +170,30 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
             // empty
         }
 
+        /**
+         * Constructs a parser and transfers responsibility for closing its reader to the parser.
+         *
+         * <p>
+         * If initialization fails, closing is attempted for a reader acquired from a file, path, or URI origin. Readers from other origins, including
+         * caller-supplied readers, streams, and channels, remain open. An initialization failure is preserved, with any distinct closing failure suppressed
+         * unless suppression is disabled.
+         * </p>
+         *
+         * @return a new parser.
+         * @throws IOException if reading the input or initializing the parser fails.
+         */
         @Override
         public CSVParser get() throws IOException {
             return new CSVParser(this);
+        }
+
+        /**
+         * Tests whether the configured origin opens a reader owned by this builder.
+         *
+         * @return whether a reader should be closed after failed construction.
+         */
+        private boolean isReaderOwned() {
+            return getOrigin() instanceof FileOrigin || getOrigin() instanceof PathOrigin || getOrigin() instanceof URIOrigin;
         }
 
         /**
@@ -327,6 +350,11 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
     /**
      * Creates a parser for the given {@link File}.
      *
+     * <p>
+     * If parser initialization fails, an attempt is made to close the internally opened input. The initialization I/O exception, runtime exception,
+     * or error is rethrown unchanged, with any distinct closing failure suppressed unless suppression is disabled.
+     * </p>
+     *
      * @param file
      *            a CSV file. Must not be null.
      * @param charset
@@ -354,6 +382,11 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
      * unless you close the {@code reader}.
      * </p>
      *
+     * <p>
+     * If construction fails, the caller retains responsibility for closing the supplied input. After successful construction, closing the parser closes
+     * the input.
+     * </p>
+     *
      * @param inputStream
      *            an InputStream containing CSV-formatted input, {@code null} maps to {@link CSVFormat#DEFAULT}.
      * @param charset
@@ -378,15 +411,20 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
         final InputStream inputStream = supplier.get();
         try {
             return parse(inputStream, charset, format);
-        } catch (final IOException | RuntimeException e) {
+        } catch (final IOException | RuntimeException | Error e) {
             // This method allocated the stream and the caller never gets a parser to close, so close it here.
-            IOUtils.closeQuietlySuppress(inputStream, e);
+            CloseableUtils.closeSuppressing(inputStream, e);
             throw e;
         }
     }
 
     /**
      * Creates and returns a parser for the given {@link Path}, which the caller MUST close.
+     *
+     * <p>
+     * If parser initialization fails, an attempt is made to close the internally opened input. The initialization I/O exception, runtime exception,
+     * or error is rethrown unchanged, with any distinct closing failure suppressed unless suppression is disabled.
+     * </p>
      *
      * @param path
      *            a CSV file. Must not be null.
@@ -415,6 +453,11 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
      * <p>
      * If you do not read all records from the given {@code reader}, you should call {@link #close()} on the parser,
      * unless you close the {@code reader}.
+     * </p>
+     *
+     * <p>
+     * If construction fails, the caller retains responsibility for closing the supplied input. After successful construction, closing the parser closes
+     * the input.
      * </p>
      *
      * @param reader
@@ -459,6 +502,11 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
      * <p>
      * If you do not read all records from the given {@code url}, you should call {@link #close()} on the parser, unless
      * you close the {@code url}.
+     * </p>
+     *
+     * <p>
+     * If parser initialization fails, an attempt is made to close the internally opened input. The initialization I/O exception, runtime exception,
+     * or error is rethrown unchanged, with any distinct closing failure suppressed unless suppression is disabled.
      * </p>
      *
      * @param url
@@ -523,12 +571,21 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
     @SuppressWarnings("resource") // Lexer manages ExtendedBufferedReader.
     private CSVParser(final Builder builder) throws IOException {
         this.format = (builder.format != null ? builder.format : CSVFormat.DEFAULT).copy();
-        this.lexer = new Lexer(format, new ExtendedBufferedReader(builder.getReader(), builder.getCharset(), builder.trackBytes));
-        this.csvRecordIterator = new CSVRecordIterator();
-        this.headers = createHeaders();
-        this.byteOffset = builder.byteOffset != -1 ? builder.byteOffset : builder.characterOffset;
-        this.characterOffset = builder.characterOffset;
-        this.recordNumber = builder.recordNumber - 1;
+        final boolean readerOwned = builder.isReaderOwned();
+        final Reader reader = builder.getReader();
+        try {
+            this.lexer = new Lexer(format, new ExtendedBufferedReader(reader, builder.getCharset(), builder.trackBytes));
+            this.csvRecordIterator = new CSVRecordIterator();
+            this.headers = createHeaders();
+            this.byteOffset = builder.byteOffset != -1 ? builder.byteOffset : builder.characterOffset;
+            this.characterOffset = builder.characterOffset;
+            this.recordNumber = builder.recordNumber - 1;
+        } catch (final IOException | RuntimeException | Error failure) {
+            if (readerOwned) {
+                CloseableUtils.closeSuppressing(reader, failure);
+            }
+            throw failure;
+        }
     }
 
     /**
