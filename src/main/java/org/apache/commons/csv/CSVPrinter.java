@@ -38,6 +38,7 @@ import java.util.Objects;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Stream;
 
+import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.function.IOStream;
 
 /**
@@ -122,27 +123,60 @@ public final class CSVPrinter implements Flushable, Closeable {
         }
     }
 
+    /**
+     * Closes the underlying output, flushing it first if {@link CSVFormat#getAutoFlush()} is {@code true}.
+     *
+     * <p>
+     * Delegates to {@link #close(boolean) close(false)}, including its failure handling.
+     * </p>
+     *
+     * @throws IOException if an I/O error occurs.
+     */
     @Override
     public void close() throws IOException {
         close(false);
     }
 
     /**
-     * Closes the underlying stream with an optional flush first.
+     * Closes the underlying output with an optional flush first.
      *
-     * @param flush whether to flush before the actual close.
-     * @throws IOException
-     *             If an I/O error occurs
+     * <p>
+     * The output is flushed if {@code flush} or {@link CSVFormat#getAutoFlush()} is {@code true}, provided it implements {@link Flushable}.
+     * If the output implements {@link Closeable}, closing is attempted even if flushing throws an {@link IOException}, {@link RuntimeException},
+     * or {@link Error}.
+     * </p>
+     *
+     * <p>
+     * A flush failure is rethrown unchanged. A distinct closing failure is added as a suppressed exception unless suppression is disabled.
+     * If flushing succeeds or is not requested, a closing failure is propagated unchanged.
+     * </p>
+     *
+     * <p>
+     * Closing after a flush failure does not guarantee that all output has been written; the output may be incomplete.
+     * </p>
+     *
+     * @param flush whether to flush before closing, in addition to the format's auto-flush setting.
+     * @throws IOException if an I/O error occurs.
      * @since 1.6
      * @see CSVFormat#getAutoFlush()
      */
     public void close(final boolean flush) throws IOException {
-        if (flush || format.getAutoFlush()) {
-            flush();
+        final Closeable closeable = appendable instanceof Closeable ? (Closeable) appendable : null;
+        try {
+            if (flush || format.getAutoFlush()) {
+                flush();
+            }
+        } catch (final IOException | RuntimeException | Error flushFailure) {
+            try {
+                IOUtils.close(closeable);
+            } catch (final IOException | RuntimeException | Error closeFailure) {
+                if (closeFailure != flushFailure) {
+                    flushFailure.addSuppressed(closeFailure);
+                }
+            }
+            throw flushFailure;
         }
-        if (appendable instanceof Closeable) {
-            ((Closeable) appendable).close();
-        }
+        IOUtils.close(closeable);
     }
 
     /**
