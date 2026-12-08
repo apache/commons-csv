@@ -259,7 +259,8 @@ final class ExtendedBufferedReader extends UnsynchronizedBufferedReader {
     @Override
     public int read() throws IOException {
         final int current = super.read();
-        if (current == CR || current == LF && lastChar != CR || current == EOF && lastChar != CR && lastChar != LF && lastChar != EOF) {
+        if (current == CR || current == LF && lastChar != CR ||
+                current == EOF && lastChar != CR && lastChar != LF && lastChar != EOF && lastChar != UNDEFINED) {
             lineNumber++;
         }
         if (encoder != null && current != EOF) {
