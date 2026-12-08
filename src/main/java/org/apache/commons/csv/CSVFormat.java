@@ -2314,7 +2314,9 @@ public final class CSVFormat implements Serializable {
      * </p>
      *
      * <p>
-     * When writing, {@code null} values use the configured null string, or an empty value if no null string is configured. Quoting depends on the quote mode.
+     * When writing, {@code null} values use the configured null string, or an empty value if no null string is configured. With {@link QuoteMode#ALL}, a
+     * configured null string is enclosed in quote characters and embedded quote characters are doubled. Double quotes are used if no quote character is
+     * configured. Other characters in the null string are not escaped, so a null string containing escape sequences may not round-trip.
      * </p>
      *
      * @return The null string, or {@code null} if no null string is configured.
