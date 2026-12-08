@@ -82,6 +82,14 @@
       <action type="fix" dev="ggregory" due-to="agamal026, Gary Gregory">Add tests for line breaks in automatic CSV headers (#640).</action>
       <action type="fix" dev="ggregory" due-to="Sharang Gupta, Gary Gregory">Add missing @Test to CSVFormatTest.testEqualsSkipHeaderRecord#testEqualsSkipHeaderRecord() (#639).</action>
       <action type="fix" dev="ggregory" due-to="Mohd Irshad, Gary Gregory">Fix Predefined @see references in CSVFormat (#641).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Document CSVFormat validation exceptions.</action>
+      <action type="fix" dev="ggregory" due-to="Qiuye Wang, Gary Gregory" issue="CSV-333">Close the CSVPrinter output after a flush failure, preserving the original failure and suppressing distinct close failures.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Close internally opened printer outputs when printer construction fails.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Close builder-owned input resources when CSVParser initialization fails.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Preserve parser initialization failures and close factory-owned streams after errors.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Preserve JDBC LOB printing failures when stream cleanup throws the same exception.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Preserve binary printing failures when Base64 finalization throws the same exception.</action>
+      <action type="fix" dev="ggregory" due-to="Aryan Ganjoo, Gary Gregory" issue="CSV-330">CSVRecord.isConsistent() compares against the number of header columns when duplicate or empty header names are allowed.</action>
       <!-- ADD -->
       <action type="add" dev="ggregory" due-to="Gary Gregory, Indy, Sylvia van Os" issue="CSV-307">Add an "Android Compatibility" section to the web site.</action>
       <action type="add" dev="ggregory" due-to="Ruiqi Dong, Gary Gregory" issue="CSV-325">Add CSVParser.Builder.setByteOffset(long) (#604).</action>
