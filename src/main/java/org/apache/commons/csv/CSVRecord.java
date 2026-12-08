@@ -225,18 +225,23 @@ public final class CSVRecord implements Serializable, Iterable<String> {
     }
 
     /**
-     * Tests whether the record size matches the header size.
+     * Tests whether the number of values matches the number of header columns.
      *
      * <p>
-     * Returns true if the sizes for this record match and false if not. Some programs can export files that fail this
-     * test but still produce parsable files.
+     * All header columns are counted, including those with duplicate, empty, or null names. Some programs can export files that fail this test but still
+     * produce parsable files.
      * </p>
      *
-     * @return true of this record is valid, false if not.
+     * <p>
+     * This method returns {@code true} if no header is defined or if this record has been deserialized and no longer has access to its parser.
+     * </p>
+     *
+     * @return {@code true} if the counts match or header information is unavailable, {@code false} otherwise.
      */
     public boolean isConsistent() {
-        final Map<String, Integer> headerMap = getHeaderMapRaw();
-        return headerMap == null || headerMap.size() == values.length;
+        // Compare with the header column count, not the header map size: duplicate or null header names allowed by
+        // DuplicateHeaderMode or allowMissingColumnNames share or lack a map entry.
+        return getHeaderMapRaw() == null || parser.getHeaderCount() == values.length;
     }
 
     /**

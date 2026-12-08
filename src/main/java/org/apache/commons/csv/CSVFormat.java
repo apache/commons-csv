@@ -27,7 +27,6 @@ import java.io.InputStream;
 import java.io.InvalidObjectException;
 import java.io.NotActiveException;
 import java.io.ObjectInputStream;
-import java.io.OutputStream;
 import java.io.Reader;
 import java.io.Serializable;
 import java.io.StringWriter;
@@ -943,8 +942,11 @@ public final class CSVFormat implements Serializable {
          * @return This instance.
          */
         private Builder setQuotedNullString() {
-            final Character quote = quoteCharacter != null ? quoteCharacter : Constants.DOUBLE_QUOTE_CHAR;
-            this.quotedNullString = quote + nullString + quote;
+            final char quote = quoteCharacter != null ? quoteCharacter.charValue() : Constants.DOUBLE_QUOTE_CHAR.charValue();
+            // Double the quote character inside the null marker, otherwise the quoted marker closes its own
+            // encapsulation and the emitted token is invalid or spans several fields.
+            final String marker = nullString != null ? nullString : "null";
+            this.quotedNullString = quote + marker.replace(String.valueOf(quote), String.valueOf(quote) + quote) + quote;
             return this;
         }
 
@@ -2312,7 +2314,9 @@ public final class CSVFormat implements Serializable {
      * </p>
      *
      * <p>
-     * When writing, {@code null} values use the configured null string, or an empty value if no null string is configured. Quoting depends on the quote mode.
+     * When writing, {@code null} values use the configured null string, or an empty value if no null string is configured. With {@link QuoteMode#ALL}, a
+     * configured null string is enclosed in quote characters and embedded quote characters are doubled. Double quotes are used if no quote character is
+     * configured. Other characters in the null string are not escaped, so a null string containing escape sequences may not round-trip.
      * </p>
      *
      * @return The null string, or {@code null} if no null string is configured.
@@ -2562,6 +2566,10 @@ public final class CSVFormat implements Serializable {
      * See also {@link CSVPrinter}.
      * </p>
      *
+     * <p>
+     * If construction fails, the caller retains responsibility for closing the supplied output.
+     * </p>
+     *
      * @param out The output.
      * @return A printer to an output.
      * @throws IOException thrown if the optional header cannot be printed.
@@ -2575,6 +2583,13 @@ public final class CSVFormat implements Serializable {
      *
      * <p>
      * See also {@link CSVPrinter}.
+     * </p>
+     *
+     * <p>
+     * If printer construction fails, an attempt is made to close the internally opened writer. The construction I/O exception, runtime exception,
+     * or error is rethrown unchanged, with any distinct closing failure suppressed unless suppression is disabled. The file may contain partial output
+     * after a failure.
+     * After successful construction, the caller must close the returned printer.
      * </p>
      *
      * @param out     The output.
@@ -2607,9 +2622,7 @@ public final class CSVFormat implements Serializable {
         }
         // Stream the input to the output without reading or holding the whole value in memory.
         // AppendableOutputStream cannot "close" an Appendable.
-        try (OutputStream outputStream = Base64.getEncoder().wrap(new AppendableOutputStream<>(out))) {
-            IOUtils.copy(inputStream, outputStream);
-        }
+        CloseableUtils.use(Base64.getEncoder().wrap(new AppendableOutputStream<>(out)), outputStream -> IOUtils.copy(inputStream, outputStream));
         if (quoteCharacterSet) {
             append(getQuoteCharacter().charValue(), out); // Explicit unboxing is intentional
         }
@@ -2628,6 +2641,12 @@ public final class CSVFormat implements Serializable {
      * Reader values are quoted whenever a quote character is set unless the quote mode is {@link QuoteMode#NONE}. InputStream values are quoted whenever a
      * quote character is set. Other values use their {@link CharSequence} content or string representation, trimmed if {@link #getTrim()} is {@code true}.
      * Null values use the rules described by {@link #getNullString()}.
+     * </p>
+     *
+     * <p>
+     * Caller-supplied readers, input streams, and the output remain open. For binary values, finalization of the Base64 encoder is attempted even if
+     * copying fails. A copying failure is preserved, with any distinct finalization failure suppressed unless suppression is disabled. A finalization
+     * failure after successful copying is propagated unchanged. Output may be incomplete after a failure.
      * </p>
      *
      * @param value The value to output.
@@ -2712,6 +2731,13 @@ public final class CSVFormat implements Serializable {
      * See also {@link CSVPrinter}.
      * </p>
      *
+     * <p>
+     * If printer construction fails, an attempt is made to close the internally opened writer. The construction I/O exception, runtime exception,
+     * or error is rethrown unchanged, with any distinct closing failure suppressed unless suppression is disabled. The file may contain partial output
+     * after a failure.
+     * After successful construction, the caller must close the returned printer.
+     * </p>
+     *
      * @param out     The output.
      * @param charset A charset.
      * @return A printer to an output.
@@ -2720,7 +2746,13 @@ public final class CSVFormat implements Serializable {
      */
     @SuppressWarnings("resource")
     public CSVPrinter print(final Path out, final Charset charset) throws IOException {
-        return print(Files.newBufferedWriter(out, charset));
+        final Writer writer = Files.newBufferedWriter(out, charset);
+        try {
+            return print(writer);
+        } catch (final IOException | RuntimeException | Error failure) {
+            CloseableUtils.closeSuppressing(writer, failure);
+            throw failure;
+        }
     }
 
     /**

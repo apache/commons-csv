@@ -26,8 +26,6 @@ import static org.apache.commons.csv.Constants.SP;
 import java.io.Closeable;
 import java.io.Flushable;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.Reader;
 import java.sql.Blob;
 import java.sql.Clob;
 import java.sql.ResultSet;
@@ -98,6 +96,10 @@ public final class CSVPrinter implements Flushable, Closeable {
      * character) are not supported.
      * </p>
      *
+     * <p>
+     * If construction fails, the caller retains responsibility for closing the supplied output.
+     * </p>
+     *
      * @param appendable stream to which to print. Must not be null.
      * @param format     The CSV format. Must not be null.
      * @throws IOException              thrown if the optional header cannot be printed.
@@ -122,27 +124,50 @@ public final class CSVPrinter implements Flushable, Closeable {
         }
     }
 
+    /**
+     * Closes the underlying output, flushing it first if {@link CSVFormat#getAutoFlush()} is {@code true}.
+     *
+     * <p>
+     * Delegates to {@link #close(boolean) close(false)}, including its failure handling.
+     * </p>
+     *
+     * @throws IOException if an I/O error occurs.
+     */
     @Override
     public void close() throws IOException {
         close(false);
     }
 
     /**
-     * Closes the underlying stream with an optional flush first.
+     * Closes the underlying output with an optional flush first.
      *
-     * @param flush whether to flush before the actual close.
-     * @throws IOException
-     *             If an I/O error occurs
+     * <p>
+     * The output is flushed if {@code flush} or {@link CSVFormat#getAutoFlush()} is {@code true}, provided it implements {@link Flushable}.
+     * If the output implements {@link Closeable}, closing is attempted even if flushing throws an {@link IOException}, {@link RuntimeException},
+     * or {@link Error}.
+     * </p>
+     *
+     * <p>
+     * A flush failure is rethrown unchanged. A distinct closing failure is added as a suppressed exception unless suppression is disabled.
+     * If flushing succeeds or is not requested, a closing failure is propagated unchanged.
+     * </p>
+     *
+     * <p>
+     * Closing after a flush failure does not guarantee that all output has been written; the output may be incomplete.
+     * </p>
+     *
+     * @param flush whether to flush before closing, in addition to the format's auto-flush setting.
+     * @throws IOException if an I/O error occurs.
      * @since 1.6
      * @see CSVFormat#getAutoFlush()
      */
     public void close(final boolean flush) throws IOException {
-        if (flush || format.getAutoFlush()) {
-            flush();
-        }
-        if (appendable instanceof Closeable) {
-            ((Closeable) appendable).close();
-        }
+        final Closeable closeable = appendable instanceof Closeable ? (Closeable) appendable : null;
+        CloseableUtils.use(closeable, ignored -> {
+            if (flush || format.getAutoFlush()) {
+                flush();
+            }
+        });
     }
 
     /**
@@ -497,6 +522,12 @@ public final class CSVPrinter implements Flushable, Closeable {
      * through {@link Statement#setLargeMaxRows(long)} or {@link Statement#setMaxRows(int)}.
      * </p>
      *
+     * <p>
+     * Closing is attempted for readers and streams obtained from {@link Clob} and {@link Blob} values after printing, including when printing fails.
+     * A printing failure is preserved, with any distinct closing failure suppressed unless suppression is disabled. A closing failure after successful
+     * printing is propagated unchanged. The caller retains responsibility for closing the result set. Output may be incomplete after a failure.
+     * </p>
+     *
      * @param resultSet The values to print.
      * @throws IOException  If an I/O error occurs.
      * @throws SQLException Thrown when a database access error occurs.
@@ -513,13 +544,9 @@ public final class CSVPrinter implements Flushable, Closeable {
                 for (int i = 1; i <= columnCount; i++) {
                     final Object object = resultSet.getObject(i);
                     if (object instanceof Clob) {
-                        try (Reader reader = ((Clob) object).getCharacterStream()) {
-                            print(reader);
-                        }
+                        CloseableUtils.use(((Clob) object).getCharacterStream(), this::print);
                     } else if (object instanceof Blob) {
-                        try (InputStream inputStream = ((Blob) object).getBinaryStream()) {
-                            print(inputStream);
-                        }
+                        CloseableUtils.use(((Blob) object).getBinaryStream(), this::print);
                     } else {
                         print(object);
                     }
@@ -537,6 +564,10 @@ public final class CSVPrinter implements Flushable, Closeable {
      * <p>
      * You can use {@link CSVFormat.Builder#setMaxRows(long)} to limit how many rows a result set produces. This is most useful when you cannot limit rows
      * through {@link Statement#setLargeMaxRows(long)} or {@link Statement#setMaxRows(int)}.
+     * </p>
+     *
+     * <p>
+     * Stream ownership and cleanup failure handling are as described by {@link #printRecords(ResultSet)}.
      * </p>
      *
      * @param resultSet source of row data.
