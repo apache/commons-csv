@@ -189,6 +189,20 @@ class CSVRecordTest {
         assertTrue(recordWithHeader.isConsistent());
     }
 
+    @Test
+    void testIsConsistentWithCaseInsensitiveDuplicateHeaderNames() throws IOException {
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setHeader().setIgnoreHeaderCase(true)
+                .setDuplicateHeaderMode(DuplicateHeaderMode.ALLOW_ALL).get();
+        try (CSVParser parser = format.parse(new StringReader("a,b,A\n1,2,3\n1,2\n1,2,3,4\n"))) {
+            final List<CSVRecord> records = parser.getRecords();
+            assertEquals(3, records.size());
+            assertEquals(2, parser.getHeaderMap().size());
+            assertTrue(records.get(0).isConsistent());
+            assertFalse(records.get(1).isConsistent());
+            assertFalse(records.get(2).isConsistent());
+        }
+    }
+
     /**
      * A record whose size matches the header column count is consistent even when duplicate header names share a
      * single header map entry.
@@ -196,10 +210,12 @@ class CSVRecordTest {
     @Test
     void testIsConsistentWithDuplicateHeaderNames() throws IOException {
         final CSVFormat format = CSVFormat.DEFAULT.builder().setHeader().setDuplicateHeaderMode(DuplicateHeaderMode.ALLOW_ALL).get();
-        try (CSVParser parser = format.parse(new StringReader("a,b,a\n1,2,3\n1,2\n"))) {
+        try (CSVParser parser = format.parse(new StringReader("a,b,a\n1,2,3\n1,2\n1,2,3,4\n"))) {
             final List<CSVRecord> records = parser.getRecords();
+            assertEquals(3, records.size());
             assertTrue(records.get(0).isConsistent());
             assertFalse(records.get(1).isConsistent());
+            assertFalse(records.get(2).isConsistent());
         }
     }
 
@@ -211,8 +227,44 @@ class CSVRecordTest {
     void testIsConsistentWithDuplicateEmptyHeaderNames() throws IOException {
         final CSVFormat format = CSVFormat.DEFAULT.builder().setHeader().setAllowMissingColumnNames(true)
                 .setDuplicateHeaderMode(DuplicateHeaderMode.ALLOW_EMPTY).get();
-        try (CSVParser parser = format.parse(new StringReader("a,,b,\n1,2,3,4\n"))) {
-            assertTrue(parser.nextRecord().isConsistent());
+        try (CSVParser parser = format.parse(new StringReader("a,,b,\n1,2,3,4\n1,2,3\n1,2,3,4,5\n"))) {
+            final List<CSVRecord> records = parser.getRecords();
+            assertEquals(3, records.size());
+            assertTrue(records.get(0).isConsistent());
+            assertFalse(records.get(1).isConsistent());
+            assertFalse(records.get(2).isConsistent());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void testIsConsistentWithNullHeaderName(final boolean ignoreHeaderCase) throws IOException {
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setHeader("a", null, "b").setAllowMissingColumnNames(true)
+                .setIgnoreHeaderCase(ignoreHeaderCase).get();
+        try (CSVParser parser = format.parse(new StringReader("1,2,3\n1,2\n1,2,3,4\n"))) {
+            final List<CSVRecord> records = parser.getRecords();
+            assertEquals(3, records.size());
+            assertEquals(2, parser.getHeaderMap().size());
+            assertEquals(2, parser.getHeaderNames().size());
+            assertTrue(records.get(0).isConsistent());
+            assertFalse(records.get(1).isConsistent());
+            assertFalse(records.get(2).isConsistent());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void testIsConsistentWithNullStringHeaderName(final boolean ignoreHeaderCase) throws IOException {
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setHeader().setNullString("NULL").setAllowMissingColumnNames(true)
+                .setIgnoreHeaderCase(ignoreHeaderCase).get();
+        try (CSVParser parser = format.parse(new StringReader("a,NULL,b\n1,2,3\n1,2\n1,2,3,4\n"))) {
+            final List<CSVRecord> records = parser.getRecords();
+            assertEquals(3, records.size());
+            assertEquals(2, parser.getHeaderMap().size());
+            assertEquals(2, parser.getHeaderNames().size());
+            assertTrue(records.get(0).isConsistent());
+            assertFalse(records.get(1).isConsistent());
+            assertFalse(records.get(2).isConsistent());
         }
     }
 
@@ -303,8 +355,10 @@ class CSVRecordTest {
     @Test
     void testSerialization() throws IOException, ClassNotFoundException {
         final CSVRecord shortRec;
-        try (CSVParser parser = CSVParser.parse("A,B\n#my comment\nOne,Two", CSVFormat.DEFAULT.withHeader().withCommentMarker('#'))) {
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setHeader().setCommentMarker('#').get();
+        try (CSVParser parser = CSVParser.parse("A,B,C\n#my comment\nOne,Two", format)) {
             shortRec = parser.iterator().next();
+            assertFalse(shortRec.isConsistent());
         }
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (ObjectOutputStream oos = new ObjectOutputStream(out)) {
