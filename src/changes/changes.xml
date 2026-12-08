@@ -90,6 +90,7 @@
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Preserve JDBC LOB printing failures when stream cleanup throws the same exception.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Preserve binary printing failures when Base64 finalization throws the same exception.</action>
       <action type="fix" dev="ggregory" due-to="Aryan Ganjoo, Gary Gregory" issue="CSV-330">CSVRecord.isConsistent() compares against the number of header columns when duplicate or empty header names are allowed.</action>
+      <action type="fix" dev="ggregory" due-to="simpleqt, Gary Gregory">Escape quote characters in the quoted null marker #644⁠.</action>
       <!-- ADD -->
       <action type="add" dev="ggregory" due-to="Gary Gregory, Indy, Sylvia van Os" issue="CSV-307">Add an "Android Compatibility" section to the web site.</action>
       <action type="add" dev="ggregory" due-to="Ruiqi Dong, Gary Gregory" issue="CSV-325">Add CSVParser.Builder.setByteOffset(long) (#604).</action>
