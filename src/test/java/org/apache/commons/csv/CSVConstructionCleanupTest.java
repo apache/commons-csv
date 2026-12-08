@@ -38,7 +38,9 @@ import java.nio.charset.UnmappableCharacterException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.stream.Stream;
 
 import org.apache.commons.csv.CleanupTestSupport.Failure;
@@ -152,9 +154,10 @@ class CSVConstructionCleanupTest {
     }
 
     static Stream<Arguments> printerFailures() {
-        return Stream.of(false, true).flatMap(file -> Stream.of(false, true).flatMap(comments ->
+        final Stream<Arguments> failures = Stream.of(false, true).flatMap(file -> Stream.of(false, true).flatMap(comments ->
             Stream.of(Failure.IO, Failure.RUNTIME, Failure.ERROR, Failure.NO_SUPPRESSION).flatMap(failure ->
-                Stream.of(Failure.NONE, Failure.IO, Failure.RUNTIME, Failure.ERROR).map(cleanup -> Arguments.of(file, comments, failure, cleanup)))));
+                Stream.of(Failure.NONE, Failure.IO, Failure.RUNTIME, Failure.ERROR).map(cleanup -> Arguments.of(file, comments, failure, cleanup, null)))));
+        return Stream.concat(failures, Stream.of(Arguments.of(false, false, Failure.IO, Failure.IO, new IOException("earlier failure"))));
     }
 
     @ParameterizedTest
@@ -446,9 +449,14 @@ class CSVConstructionCleanupTest {
 
     @ParameterizedTest
     @MethodSource("printerFailures")
-    void testPrinterFailures(final boolean file, final boolean comments, final Failure failureType, final Failure cleanupType) {
+    void testPrinterFailures(final boolean file, final boolean comments, final Failure failureType, final Failure cleanupType,
+            final Throwable existing) {
         final TrackingProvider provider = new TrackingProvider();
         final Throwable failure = failureType.create();
+        if (existing != null) {
+            failure.addSuppressed(existing);
+        }
+        final List<Throwable> suppressed = new ArrayList<>(Arrays.asList(failure.getSuppressed()));
         provider.output.writeFailure = failure;
         provider.output.closeFailure = cleanupType.create();
         final char[] header = new char[20000];
@@ -468,9 +476,10 @@ class CSVConstructionCleanupTest {
             }
         });
         assertEquals(1, provider.output.closeCount);
-        final Throwable[] suppressed = failureType == Failure.NO_SUPPRESSION || cleanupType == Failure.NONE ? new Throwable[0] :
-            new Throwable[] {provider.output.closeFailure};
-        assertArrayEquals(suppressed, failure.getSuppressed());
+        if (failureType != Failure.NO_SUPPRESSION && cleanupType != Failure.NONE) {
+            suppressed.add(provider.output.closeFailure);
+        }
+        assertArrayEquals(suppressed.toArray(), failure.getSuppressed());
     }
 
     @Test
