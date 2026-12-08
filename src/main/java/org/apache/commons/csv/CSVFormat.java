@@ -942,8 +942,11 @@ public final class CSVFormat implements Serializable {
          * @return This instance.
          */
         private Builder setQuotedNullString() {
-            final Character quote = quoteCharacter != null ? quoteCharacter : Constants.DOUBLE_QUOTE_CHAR;
-            this.quotedNullString = quote + nullString + quote;
+            final char quote = quoteCharacter != null ? quoteCharacter.charValue() : Constants.DOUBLE_QUOTE_CHAR.charValue();
+            // Double the quote character inside the null marker, otherwise the quoted marker closes its own
+            // encapsulation and the emitted token is invalid or spans several fields.
+            final String marker = nullString != null ? nullString : "null";
+            this.quotedNullString = quote + marker.replace(String.valueOf(quote), String.valueOf(quote) + quote) + quote;
             return this;
         }
 
@@ -2311,7 +2314,9 @@ public final class CSVFormat implements Serializable {
      * </p>
      *
      * <p>
-     * When writing, {@code null} values use the configured null string, or an empty value if no null string is configured. Quoting depends on the quote mode.
+     * When writing, {@code null} values use the configured null string, or an empty value if no null string is configured. With {@link QuoteMode#ALL}, a
+     * configured null string is enclosed in quote characters and embedded quote characters are doubled. Double quotes are used if no quote character is
+     * configured. Other characters in the null string are not escaped, so a null string containing escape sequences may not round-trip.
      * </p>
      *
      * @return The null string, or {@code null} if no null string is configured.

@@ -1075,30 +1075,31 @@ class CSVFormatTest {
     @Test
     void testQuotedNullStringTracksQuoteCharacter() throws IOException {
         final StringBuilder out = new StringBuilder();
+        final String nullString = "N\"'A";
         // @formatter:off
         final Builder builder = CSVFormat.DEFAULT.builder();
         final CSVFormat format = builder
                 .setQuoteMode(QuoteMode.ALL)
-                .setNullString("NULL")
+                .setNullString(nullString)
                 .get();
         // @formatter:on
         format.print(null, out, true);
-        assertEquals("\"NULL\"", out.toString());
-        // set
+        assertEquals("\"N\"\"'A\"", out.toString());
+        // Changing the quote character must rebuild the quoted marker from the original null string.
         out.setLength(0);
         builder.setQuote('\'');
         builder.get().print(null, out, true);
-        assertEquals("'NULL'", out.toString());
-        // reset
+        assertEquals("'N\"''A'", out.toString());
+        // Disabling quoting restores the fallback double quote for null markers.
         out.setLength(0);
         builder.setQuote((Character) null);
         builder.get().print(null, out, true);
-        assertEquals("\"NULL\"", out.toString());
-        // reset, reverse setter order
+        assertEquals("\"N\"\"'A\"", out.toString());
+        // Reversing the setter order must preserve quote doubling with the fallback quote.
         out.setLength(0);
-        builder.setNullString(null).setQuote((Character) null).setNullString("NULL");
+        builder.setNullString(null).setQuote((Character) null).setNullString(nullString);
         builder.get().print(null, out, true);
-        assertEquals("\"NULL\"", out.toString());
+        assertEquals("\"N\"\"'A\"", out.toString());
     }
 
     @Test

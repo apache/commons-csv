@@ -47,11 +47,16 @@ class ExtendedBufferedReaderTest {
     @Test
     void testEmptyInput() throws Exception {
         try (ExtendedBufferedReader br = createBufferedReader("")) {
+            assertEquals(0, br.getLineNumber());
             assertEquals(EOF, br.read());
+            assertEquals(0, br.getLineNumber());
             assertEquals(EOF, br.peek());
+            assertEquals(0, br.getLineNumber());
             assertEquals(EOF, br.getLastChar());
             assertNull(br.readLine());
+            assertEquals(0, br.getLineNumber());
             assertEquals(0, br.read(new char[10], 0, 0));
+            assertEquals(0, br.getLineNumber());
         }
     }
 
