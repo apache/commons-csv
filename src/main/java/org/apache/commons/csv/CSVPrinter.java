@@ -435,9 +435,9 @@ public final class CSVPrinter implements Flushable, Closeable {
      * Prints all the objects in the given {@link Iterable} handling nested collections/arrays as records.
      *
      * <p>
-     * If the given Iterable only contains simple objects, this method will print a single record like
-     * {@link #printRecord(Iterable)}. If the given Iterable contains nested collections/arrays those nested elements
-     * will each be printed as records using {@link #printRecord(Object...)}.
+     * If the given Iterable only contains simple objects, this method will print each of them as a record of one value,
+     * where {@link #printRecord(Iterable)} prints them as a single record. If the given Iterable contains nested
+     * collections/arrays those nested elements will each be printed as records using {@link #printRecord(Object...)}.
      * </p>
      *
      * <p>
@@ -478,9 +478,9 @@ public final class CSVPrinter implements Flushable, Closeable {
      * Prints all the objects in the given array handling nested collections/arrays as records.
      *
      * <p>
-     * If the given array only contains simple objects, this method will print a single record like
-     * {@link #printRecord(Object...)}. If the given collections contain nested collections or arrays, those nested
-     * elements will each be printed as records using {@link #printRecord(Object...)}.
+     * If the given array only contains simple objects, this method will print each of them as a record of one value,
+     * where {@link #printRecord(Object...)} prints them as a single record. If the given collections contain nested
+     * collections or arrays, those nested elements will each be printed as records using {@link #printRecord(Object...)}.
      * </p>
      *
      * <p>
@@ -587,9 +587,9 @@ public final class CSVPrinter implements Flushable, Closeable {
      * Prints all the objects in the given {@link Stream} handling nested collections/arrays as records.
      *
      * <p>
-     * If the given Stream only contains simple objects, this method will print a single record like
-     * {@link #printRecord(Iterable)}. If the given Stream contains nested collections/arrays those nested elements
-     * will each be printed as records using {@link #printRecord(Object...)}.
+     * If the given Stream only contains simple objects, this method will print each of them as a record of one value,
+     * where {@link #printRecord(Stream)} prints them as a single record. If the given Stream contains nested
+     * collections/arrays those nested elements will each be printed as records using {@link #printRecord(Object...)}.
      * </p>
      *
      * <p>
