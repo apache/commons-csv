@@ -65,13 +65,16 @@ import java.util.stream.Stream;
 
 import org.apache.commons.io.FileUtils;
 import org.apache.commons.io.IOUtils;
+import org.apache.commons.io.function.IOBiConsumer;
 import org.apache.commons.io.output.NullOutputStream;
 import org.apache.commons.lang3.StringUtils;
 import org.h2.tools.SimpleResultSet;
 import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -98,6 +101,22 @@ class CSVPrinterTest {
             }
         }
         return sb.toString();
+    }
+
+    /**
+     * Supplies the Iterable, varargs, and Stream overloads of {@link CSVPrinter#printRecords(Object...)}.
+     *
+     * @return The named printing operations.
+     */
+    private static Stream<Named<IOBiConsumer<CSVPrinter, Object[]>>> printRecordsMethods() {
+        return Stream.of(
+                Named.of("Iterable", (printer, values) -> printer.printRecords(Arrays.asList(values))),
+                Named.of("Object...", CSVPrinter::printRecords),
+                Named.of("Stream", (printer, values) -> {
+                    try (Stream<Object> stream = Arrays.stream(values)) {
+                        printer.printRecords(stream);
+                    }
+                }));
     }
 
     private String longText2;
@@ -1903,6 +1922,55 @@ class CSVPrinterTest {
         assertEquals(content, sw.toString());
     }
 
+    @ParameterizedTest
+    @MethodSource("printRecordsMethods")
+    void testPrintRecordsEmpty(final IOBiConsumer<CSVPrinter, Object[]> printRecords) throws IOException {
+        final StringWriter sw = new StringWriter();
+        try (CSVPrinter printer = new CSVPrinter(sw, CSVFormat.DEFAULT)) {
+            printRecords.accept(printer, new Object[0]);
+            assertEquals("", sw.toString());
+            assertEquals(0, printer.getRecordCount());
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("printRecordsMethods")
+    void testPrintRecordsMaxRows(final IOBiConsumer<CSVPrinter, Object[]> printRecords) throws IOException {
+        final StringWriter sw = new StringWriter();
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setMaxRows(2).get();
+        try (CSVPrinter printer = new CSVPrinter(sw, format)) {
+            printRecords.accept(printer, new Object[] { "a", new String[] { "b", "c" }, "d" });
+            assertEquals("a\r\nb,c\r\n", sw.toString());
+            assertEquals(2, printer.getRecordCount());
+            printRecords.accept(printer, new Object[] { "e", "f", "g" });
+            assertEquals("a\r\nb,c\r\ne\r\nf\r\n", sw.toString());
+            assertEquals(4, printer.getRecordCount());
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("printRecordsMethods")
+    void testPrintRecordsMixedValues(final IOBiConsumer<CSVPrinter, Object[]> printRecords) throws IOException {
+        final StringWriter sw = new StringWriter();
+        final Iterable<String> iterable = () -> Arrays.asList("d", "e").iterator();
+        try (CSVPrinter printer = new CSVPrinter(sw, CSVFormat.DEFAULT)) {
+            printRecords.accept(printer, new Object[] { "a", new String[] { "b", "c" }, iterable, "f" });
+            assertEquals("a\r\nb,c\r\nd,e\r\nf\r\n", sw.toString());
+            assertEquals(4, printer.getRecordCount());
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("printRecordsMethods")
+    void testPrintRecordsSimpleValues(final IOBiConsumer<CSVPrinter, Object[]> printRecords) throws IOException {
+        final StringWriter sw = new StringWriter();
+        try (CSVPrinter printer = new CSVPrinter(sw, CSVFormat.DEFAULT)) {
+            printRecords.accept(printer, new Object[] { "a", "b", "c" });
+            assertEquals("a\r\nb\r\nc\r\n", sw.toString());
+            assertEquals(3, printer.getRecordCount());
+        }
+    }
+
     @Test
     void testPrintRecordStream() throws IOException {
         // @formatter:off
@@ -1977,6 +2045,19 @@ class CSVPrinterTest {
         final String expected = "\"\"\n\"\"\n\"\"\n\n\"\"\n\"\"\n";
         assertEquals(expected.length(), charArrayWriter.size());
         assertEquals(expected, charArrayWriter.toString());
+    }
+
+    @ParameterizedTest
+    @MethodSource("printRecordsMethods")
+    void testPrintRecordsWithPrimitiveArrayAndStream(final IOBiConsumer<CSVPrinter, Object[]> printRecords) throws IOException {
+        final StringWriter sw = new StringWriter();
+        final int[] array = { 1, 2 };
+        try (Stream<String> stream = Stream.of("a", "b");
+                CSVPrinter printer = new CSVPrinter(sw, CSVFormat.DEFAULT)) {
+            printRecords.accept(printer, new Object[] { array, stream });
+            assertEquals(array.toString() + "\r\n" + stream.toString() + "\r\n", sw.toString());
+            assertEquals(2, printer.getRecordCount());
+        }
     }
 
     @Test

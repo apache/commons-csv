@@ -432,12 +432,16 @@ public final class CSVPrinter implements Flushable, Closeable {
     }
 
     /**
-     * Prints all the objects in the given {@link Iterable} handling nested collections/arrays as records.
+     * Prints the elements of the given {@link Iterable} as records.
      *
      * <p>
-     * If the given Iterable only contains simple objects, this method will print each of them as a record of one value,
-     * where {@link #printRecord(Iterable)} prints them as a single record. If the given Iterable contains nested
-     * collections/arrays those nested elements will each be printed as records using {@link #printRecord(Object...)}.
+     * An element that is an {@link Iterable} is printed using {@link #printRecord(Iterable)}; an {@code Object[]} is printed using
+     * {@link #printRecord(Object...)}. Any other element is printed as a record of one value. Primitive arrays and streams are treated as single values.
+     * If all elements are single values, this method prints one record per element, whereas {@link #printRecord(Iterable)} prints them as a single record.
+     * </p>
+     *
+     * <p>
+     * {@link CSVFormat.Builder#setMaxRows(long)} limits the number of records printed by this call. Values less than or equal to zero mean no limit.
      * </p>
      *
      * <p>
@@ -453,14 +457,13 @@ public final class CSVPrinter implements Flushable, Closeable {
      * </pre>
      *
      * <p>
-     * Calling this method will print:
+     * Calling this method with {@link CSVFormat#DEFAULT} prints the following records, each terminated by {@code "\r\n"}:
      * </p>
      *
-     * <pre>
-     * {@code
-     * A, B, C
-     * 1, 2, 3
-     * A1, B2, C3
+     * <pre>{@code
+     * A,B,C
+     * 1,2,3
+     * A1,B2,C3
      * }
      * </pre>
      *
@@ -475,12 +478,16 @@ public final class CSVPrinter implements Flushable, Closeable {
     }
 
     /**
-     * Prints all the objects in the given array handling nested collections/arrays as records.
+     * Prints the elements of the given array as records.
      *
      * <p>
-     * If the given array only contains simple objects, this method will print each of them as a record of one value,
-     * where {@link #printRecord(Object...)} prints them as a single record. If the given collections contain nested
-     * collections or arrays, those nested elements will each be printed as records using {@link #printRecord(Object...)}.
+     * An element that is an {@link Iterable} is printed using {@link #printRecord(Iterable)}; an {@code Object[]} is printed using
+     * {@link #printRecord(Object...)}. Any other element is printed as a record of one value. Primitive arrays and streams are treated as single values.
+     * If all elements are single values, this method prints one record per element, whereas {@link #printRecord(Object...)} prints them as a single record.
+     * </p>
+     *
+     * <p>
+     * {@link CSVFormat.Builder#setMaxRows(long)} limits the number of records printed by this call. Values less than or equal to zero mean no limit.
      * </p>
      *
      * <p>
@@ -488,21 +495,21 @@ public final class CSVPrinter implements Flushable, Closeable {
      * </p>
      *
      * <pre>{@code
-     * String[][] data = new String[3][]
-     * data[0] = String[]{ "A", "B", "C" };
+     * String[][] data = new String[3][];
+     * data[0] = new String[]{ "A", "B", "C" };
      * data[1] = new String[]{ "1", "2", "3" };
      * data[2] = new String[]{ "A1", "B2", "C3" };
      * }
      * </pre>
      *
      * <p>
-     * Calling this method will print:
+     * Calling this method with {@link CSVFormat#DEFAULT} prints the following records, each terminated by {@code "\r\n"}:
      * </p>
      *
      * <pre>{@code
-     * A, B, C
-     * 1, 2, 3
-     * A1, B2, C3
+     * A,B,C
+     * 1,2,3
+     * A1,B2,C3
      * }
      * </pre>
      *
@@ -584,12 +591,16 @@ public final class CSVPrinter implements Flushable, Closeable {
     }
 
     /**
-     * Prints all the objects in the given {@link Stream} handling nested collections/arrays as records.
+     * Prints the elements of the given {@link Stream} as records.
      *
      * <p>
-     * If the given Stream only contains simple objects, this method will print each of them as a record of one value,
-     * where {@link #printRecord(Stream)} prints them as a single record. If the given Stream contains nested
-     * collections/arrays those nested elements will each be printed as records using {@link #printRecord(Object...)}.
+     * An element that is an {@link Iterable} is printed using {@link #printRecord(Iterable)}; an {@code Object[]} is printed using
+     * {@link #printRecord(Object...)}. Any other element is printed as a record of one value. Primitive arrays and streams are treated as single values.
+     * If all elements are single values, this method prints one record per element, whereas {@link #printRecord(Stream)} prints them as a single record.
+     * </p>
+     *
+     * <p>
+     * {@link CSVFormat.Builder#setMaxRows(long)} limits the number of records printed by this call. Values less than or equal to zero mean no limit.
      * </p>
      *
      * <p>
@@ -606,14 +617,13 @@ public final class CSVPrinter implements Flushable, Closeable {
      * </pre>
      *
      * <p>
-     * Calling this method will print:
+     * Calling this method with {@link CSVFormat#DEFAULT} prints the following records, each terminated by {@code "\r\n"}:
      * </p>
      *
-     * <pre>
-     * {@code
-     * A, B, C
-     * 1, 2, 3
-     * A1, B2, C3
+     * <pre>{@code
+     * A,B,C
+     * 1,2,3
+     * A1,B2,C3
      * }
      * </pre>
      *
