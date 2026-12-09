@@ -269,13 +269,20 @@ public final class CSVRecord implements Serializable, Iterable<String> {
 
     /**
      * Tests whether a given column is mapped and has a value.
+     * <p>
+     * A column whose value is {@code null}, for example because it matched the format's null string, is not set.
+     * </p>
      *
      * @param name
      *            the name of the column to be retrieved.
      * @return whether a given column is mapped and has a value.
      */
     public boolean isSet(final String name) {
-        return isMapped(name) && getHeaderMapRaw().get(name).intValue() < values.length; // Explicit unboxing is intentional
+        if (!isMapped(name)) {
+            return false;
+        }
+        final int index = getHeaderMapRaw().get(name).intValue(); // Explicit unboxing is intentional
+        return index < values.length && values[index] != null;
     }
 
     /**
