@@ -93,6 +93,7 @@
       <action type="fix" dev="ggregory" due-to="simpleqt, Gary Gregory">Escape quote characters in the quoted null marker #644⁠.</action>
       <action type="fix" dev="ggregory" due-to="Sergi Parpal, Tiefang Hu, Gary Gregory" issue="CSV-332">Keep the current line number at zero for empty input #646⁠.</action>
       <action type="fix" dev="ggregory" due-to="Sergi Parpal, Gary Gregory">[javadoc] CSVPrinter.printRecords prints each simple object as a record- #650⁠.</action>
+      <action type="fix" dev="ggregory" due-to="Valery Salas" issue="CSV-152">CSVRecord.isSet(String) now returns false when the value is null.</action>
       <!-- ADD -->
       <action type="add" dev="ggregory" due-to="Gary Gregory, Indy, Sylvia van Os" issue="CSV-307">Add an "Android Compatibility" section to the web site.</action>
       <action type="add" dev="ggregory" due-to="Ruiqi Dong, Gary Gregory" issue="CSV-325">Add CSVParser.Builder.setByteOffset(long) (#604).</action>
