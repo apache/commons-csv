@@ -21,7 +21,10 @@ package org.apache.commons.csv.issues;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.io.IOException;
+
 import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVParser;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -37,5 +40,18 @@ class JiraCsv165Test {
         final String result = format.format("", "", "", "");
         // Assert
         assertEquals(",,,", result);
+    }
+
+    @Test
+    void testRecordWithSingleEmptyValueStaysQuoted() throws IOException {
+        // Arrange
+        final CSVFormat format = CSVFormat.DEFAULT;
+        // Act
+        final String result = format.format("");
+        // Assert: without the quotes the line would be empty and the parser would skip it.
+        assertEquals("\"\"", result);
+        try (CSVParser parser = CSVParser.parse(result, format)) {
+            assertEquals(1, parser.getRecords().size());
+        }
     }
 }
