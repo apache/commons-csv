@@ -377,19 +377,7 @@ public final class CSVPrinter implements Flushable, Closeable {
     public void printRecord(final Iterable<?> values) throws IOException {
         lock.lock();
         try {
-            final Iterator<?> iterator = values.iterator();
-            if (iterator.hasNext()) {
-                final Object first = iterator.next();
-                if (newRecord && isEmptyInMinimalMode(first) && iterator.hasNext()) {
-                    // No quotes needed: the delimiter before the next value keeps the line from being empty.
-                    newRecord = false;
-                } else {
-                    print(first);
-                }
-                while (iterator.hasNext()) {
-                    print(iterator.next());
-                }
-            }
+            printValues(values.iterator());
             endOfRecord();
         } finally {
             lock.unlock();
@@ -431,10 +419,25 @@ public final class CSVPrinter implements Flushable, Closeable {
     public void printRecord(final Stream<?> stream) throws IOException {
         lock.lock();
         try {
-            IOStream.adapt(stream).forEachOrdered(stream.isParallel() ? this::printRaw : this::print);
+            printValues(stream.iterator());
             endOfRecord();
         } finally {
             lock.unlock();
+        }
+    }
+
+    private void printValues(final Iterator<?> iterator) throws IOException {
+        if (iterator.hasNext()) {
+            final Object first = iterator.next();
+            if (newRecord && isEmptyInMinimalMode(first) && iterator.hasNext()) {
+                // No quotes needed: the delimiter before the next value keeps the line from being empty.
+                newRecord = false;
+            } else {
+                print(first);
+            }
+            while (iterator.hasNext()) {
+                print(iterator.next());
+            }
         }
     }
 
