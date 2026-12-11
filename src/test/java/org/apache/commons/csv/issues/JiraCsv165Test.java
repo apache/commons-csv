@@ -22,9 +22,12 @@ package org.apache.commons.csv.issues;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.io.IOException;
+import java.io.StringWriter;
+import java.util.stream.Stream;
 
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
+import org.apache.commons.csv.CSVPrinter;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -53,5 +56,29 @@ class JiraCsv165Test {
         try (CSVParser parser = CSVParser.parse(result, format)) {
             assertEquals(1, parser.getRecords().size());
         }
+    }
+
+    @Test
+    void testStreamRecordWithEmptyFirstValueIsNotQuoted() throws IOException {
+        // Arrange
+        final StringWriter out = new StringWriter();
+        // Act
+        try (CSVPrinter printer = new CSVPrinter(out, CSVFormat.DEFAULT)) {
+            printer.printRecord(Stream.of("", "a"));
+        }
+        // Assert: same output as printRecord("", "a")
+        assertEquals(",a\r\n", out.toString());
+    }
+
+    @Test
+    void testStreamRecordWithSingleEmptyValueStaysQuoted() throws IOException {
+        // Arrange
+        final StringWriter out = new StringWriter();
+        // Act
+        try (CSVPrinter printer = new CSVPrinter(out, CSVFormat.DEFAULT)) {
+            printer.printRecord(Stream.of(""));
+        }
+        // Assert
+        assertEquals("\"\"\r\n", out.toString());
     }
 }
