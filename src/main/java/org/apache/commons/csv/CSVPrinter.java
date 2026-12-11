@@ -32,6 +32,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Arrays;
+import java.util.Iterator;
 import java.util.Objects;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Stream;
@@ -321,6 +322,15 @@ public final class CSVPrinter implements Flushable, Closeable {
         }
     }
 
+    private boolean isEmptyInMinimalMode(final Object value) {
+        final QuoteMode quoteMode = format.getQuoteMode();
+        if (quoteMode != null && quoteMode != QuoteMode.MINIMAL) {
+            return false;
+        }
+        final Object text = value == null ? Objects.toString(format.getNullString(), "") : value;
+        return text instanceof CharSequence && ((CharSequence) text).length() == 0;
+    }
+
     /**
      * Prints the record separator.
      *
@@ -367,7 +377,19 @@ public final class CSVPrinter implements Flushable, Closeable {
     public void printRecord(final Iterable<?> values) throws IOException {
         lock.lock();
         try {
-            IOStream.of(values).forEachOrdered(this::print);
+            final Iterator<?> iterator = values.iterator();
+            if (iterator.hasNext()) {
+                final Object first = iterator.next();
+                if (newRecord && isEmptyInMinimalMode(first) && iterator.hasNext()) {
+                    // No quotes needed: the delimiter before the next value keeps the line from being empty.
+                    newRecord = false;
+                } else {
+                    print(first);
+                }
+                while (iterator.hasNext()) {
+                    print(iterator.next());
+                }
+            }
             endOfRecord();
         } finally {
             lock.unlock();
