@@ -314,6 +314,18 @@ class CSVRecordTest {
     }
 
     @Test
+    void testIsSetIntNullValue() throws IOException {
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setHeader("A", "B").setNullString("NULL").get();
+        try (CSVParser parser = CSVParser.parse("x,NULL", format)) {
+            final CSVRecord rec = parser.iterator().next();
+            assertNull(rec.get(1));
+            assertTrue(rec.isSet(0));
+            assertFalse(rec.isSet(1));
+            assertEquals(rec.isSet("B"), rec.isSet(1));
+        }
+    }
+
+    @Test
     void testIterator() {
         int i = 0;
         for (final String value : record) {
