@@ -258,13 +258,16 @@ public final class CSVRecord implements Serializable, Iterable<String> {
 
     /**
      * Tests whether a column with a given index has a value.
+     * <p>
+     * A column whose value is {@code null}, for example because it matched the format's null string, is not set.
+     * </p>
      *
      * @param index
      *         a column index (0-based).
      * @return whether a column with a given index has a value.
      */
     public boolean isSet(final int index) {
-        return 0 <= index && index < values.length;
+        return 0 <= index && index < values.length && values[index] != null;
     }
 
     /**
