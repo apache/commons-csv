@@ -259,7 +259,8 @@ public final class CSVRecord implements Serializable, Iterable<String> {
     /**
      * Tests whether a column with a given index has a value.
      * <p>
-     * A column whose value is {@code null}, for example because it matched the format's null string, is not set.
+     * Returns {@code false} if the index is outside this record or if the value at the index is {@code null}. A value is {@code null} when the parsed field
+     * matches {@link CSVFormat#getNullString()}.
      * </p>
      *
      * @param index
@@ -273,7 +274,8 @@ public final class CSVRecord implements Serializable, Iterable<String> {
     /**
      * Tests whether a given column is mapped and has a value.
      * <p>
-     * A column whose value is {@code null}, for example because it matched the format's null string, is not set.
+     * Returns {@code false} if the name is not mapped, if this record has no value at the mapped index, or if that value is {@code null}. A value is
+     * {@code null} when the parsed field matches {@link CSVFormat#getNullString()}.
      * </p>
      *
      * @param name

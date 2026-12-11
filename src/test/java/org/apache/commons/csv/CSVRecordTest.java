@@ -303,25 +303,15 @@ class CSVRecordTest {
     }
 
     @Test
-    void testIsSetStringNullValue() throws IOException {
+    void testIsSetNullValue() throws IOException {
         final CSVFormat format = CSVFormat.DEFAULT.builder().setHeader("A", "B").setNullString("NULL").get();
         try (CSVParser parser = CSVParser.parse("x,NULL", format)) {
             final CSVRecord rec = parser.iterator().next();
             assertNull(rec.get("B"));
             assertTrue(rec.isSet("A"));
-            assertFalse(rec.isSet("B"));
-        }
-    }
-
-    @Test
-    void testIsSetIntNullValue() throws IOException {
-        final CSVFormat format = CSVFormat.DEFAULT.builder().setHeader("A", "B").setNullString("NULL").get();
-        try (CSVParser parser = CSVParser.parse("x,NULL", format)) {
-            final CSVRecord rec = parser.iterator().next();
-            assertNull(rec.get(1));
             assertTrue(rec.isSet(0));
+            assertFalse(rec.isSet("B"));
             assertFalse(rec.isSet(1));
-            assertEquals(rec.isSet("B"), rec.isSet(1));
         }
     }
 
