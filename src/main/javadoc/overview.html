@@ -289,6 +289,30 @@ for (CSVRecord record : records) {
       This will use the values from the first record as header names and skip the first record when iterating.
     </section>
   </section>
+  <section id="reporting-csv-positions">
+    <h1>Reporting record and input line numbers</h1>
+    <p>
+      Use <a href="org/apache/commons/csv/CSVRecord.html#getRecordNumber()">CSVRecord.getRecordNumber()</a> for the position among parsed records. Use
+      <a href="org/apache/commons/csv/CSVParser.html#getCurrentLineNumber()">CSVParser.getCurrentLineNumber()</a> during iteration for the line the parser
+      has reached. A quoted field can span multiple input lines, so record and line numbers can differ. The parser line is the last line read for that record.
+    </p>
+    <p>
+      This <a href="https://spreadsheettoapp.ai/examples/csv-notes-multiline.csv">three-record sample CSV</a> has a header and a quoted note that spans two lines.
+      Read the sample one record at a time to observe both numbers:
+    </p>
+    <pre>
+      <code>
+CSVFormat format = CSVFormat.RFC4180.builder().setHeader().setSkipHeaderRecord(true).get();
+try (CSVParser parser = CSVParser.parse(Paths.get("csv-notes-multiline.csv"), StandardCharsets.UTF_8, format)) {
+    for (CSVRecord record : parser) {
+        System.out.printf("%s: record %d, input line %d%n",
+            record.get("Request ID"), record.getRecordNumber(), parser.getCurrentLineNumber());
+    }
+}
+      </code>
+    </pre>
+    <p>For <code>ML-102</code>, the record number is 2 and the parser has reached input line 4.</p>
+  </section>
   <section>
     <h1>Printing with headers</h1>
     <p>To print a CSV file with headers, you specify the headers in the format:</p>
