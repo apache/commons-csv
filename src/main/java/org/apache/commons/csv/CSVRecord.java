@@ -257,22 +257,30 @@ public final class CSVRecord implements Serializable, Iterable<String> {
     }
 
     /**
-     * Tests whether a column with a given index has a value.
+     * Tests whether this record has a field at the given index.
+     * <p>
+     * A field that is present can be {@code null}, for example when it matches {@link CSVFormat#getNullString()}. To test for a non-null value, use
+     * {@code isSet(index) && get(index) != null}.
+     * </p>
      *
      * @param index
      *         a column index (0-based).
-     * @return whether a column with a given index has a value.
+     * @return whether this record has a field at the given index.
      */
     public boolean isSet(final int index) {
         return 0 <= index && index < values.length;
     }
 
     /**
-     * Tests whether a given column is mapped and has a value.
+     * Tests whether a given column is mapped and this record has a field for it.
+     * <p>
+     * A field that is present can be {@code null}, for example when it matches {@link CSVFormat#getNullString()}. To test for a non-null value, use
+     * {@code isSet(name) && get(name) != null}.
+     * </p>
      *
      * @param name
      *            the name of the column to be retrieved.
-     * @return whether a given column is mapped and has a value.
+     * @return whether a given column is mapped and this record has a field for it.
      */
     public boolean isSet(final String name) {
         return isMapped(name) && getHeaderMapRaw().get(name).intValue() < values.length; // Explicit unboxing is intentional
