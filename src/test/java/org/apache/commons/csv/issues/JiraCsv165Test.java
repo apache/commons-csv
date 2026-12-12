@@ -23,11 +23,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.io.IOException;
 import java.io.StringWriter;
+import java.util.Arrays;
+import java.util.List;
 import java.util.stream.Stream;
 
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVPrinter;
+import org.apache.commons.csv.CSVRecord;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -36,22 +39,23 @@ import org.junit.jupiter.api.Test;
 class JiraCsv165Test {
 
     @Test
-    void testRecordWithSeveralEmptyValuesIsNotQuoted() {
-        // Arrange
+    void testRecordWithSeveralEmptyValuesIsNotQuoted() throws IOException {
         final CSVFormat format = CSVFormat.RFC4180;
-        // Act
         final String result = format.format("", "", "", "");
-        // Assert
         assertEquals(",,,", result);
+        // the unquoted form is still read back as one record with four empty values
+        try (CSVParser parser = CSVParser.parse(result, format)) {
+            final List<CSVRecord> records = parser.getRecords();
+            assertEquals(1, records.size());
+            assertEquals(Arrays.asList("", "", "", ""), records.get(0).toList());
+        }
     }
 
     @Test
     void testRecordWithSingleEmptyValueStaysQuoted() throws IOException {
-        // Arrange
         final CSVFormat format = CSVFormat.DEFAULT;
-        // Act
         final String result = format.format("");
-        // Assert: without the quotes the line would be empty and the parser would skip it.
+        // without the quotes the line would be empty and the parser would skip it
         assertEquals("\"\"", result);
         try (CSVParser parser = CSVParser.parse(result, format)) {
             assertEquals(1, parser.getRecords().size());
@@ -60,25 +64,20 @@ class JiraCsv165Test {
 
     @Test
     void testStreamRecordWithEmptyFirstValueIsNotQuoted() throws IOException {
-        // Arrange
         final StringWriter out = new StringWriter();
-        // Act
         try (CSVPrinter printer = new CSVPrinter(out, CSVFormat.DEFAULT)) {
             printer.printRecord(Stream.of("", "a"));
         }
-        // Assert: same output as printRecord("", "a")
+        // same output as printRecord("", "a")
         assertEquals(",a\r\n", out.toString());
     }
 
     @Test
     void testStreamRecordWithSingleEmptyValueStaysQuoted() throws IOException {
-        // Arrange
         final StringWriter out = new StringWriter();
-        // Act
         try (CSVPrinter printer = new CSVPrinter(out, CSVFormat.DEFAULT)) {
             printer.printRecord(Stream.of(""));
         }
-        // Assert
         assertEquals("\"\"\r\n", out.toString());
     }
 }
