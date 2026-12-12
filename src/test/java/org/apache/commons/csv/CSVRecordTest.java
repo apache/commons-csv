@@ -303,11 +303,18 @@ class CSVRecordTest {
     }
 
     @Test
-    void testIsSetNullValue() throws IOException {
+    void testIsSetNullAndMissingFields() throws IOException {
         final CSVFormat format = CSVFormat.DEFAULT.builder().setHeader("A", "B").setNullString("NULL").get();
+        // a present field that matches the null string is set, even though its value is null
         try (CSVParser parser = CSVParser.parse("x,NULL", format)) {
             final CSVRecord rec = parser.iterator().next();
             assertNull(rec.get("B"));
+            assertTrue(rec.isSet("B"));
+            assertTrue(rec.isSet(1));
+        }
+        // a missing field is not set
+        try (CSVParser parser = CSVParser.parse("x", format)) {
+            final CSVRecord rec = parser.iterator().next();
             assertTrue(rec.isSet("A"));
             assertTrue(rec.isSet(0));
             assertFalse(rec.isSet("B"));
