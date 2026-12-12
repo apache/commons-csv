@@ -36,6 +36,7 @@ import java.util.Objects;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Stream;
 
+import org.apache.commons.io.function.Erase;
 import org.apache.commons.io.function.IOConsumer;
 import org.apache.commons.io.function.IOStream;
 
@@ -86,7 +87,7 @@ import org.apache.commons.io.function.IOStream;
 public final class CSVPrinter implements Flushable, Closeable {
 
     /**
-     * Prints the fields of one record while the caller holds the printer lock.
+     * Prints the fields supplied by an iterable, stream, or JDBC callback while the caller holds the printer lock.
      *
      * <p>
      * Only an empty first field can be deferred. Keep it local to this operation so a failure before the first write cannot affect the next record.
@@ -100,15 +101,29 @@ public final class CSVPrinter implements Flushable, Closeable {
          */
         private volatile boolean emptyFirst;
 
+        /**
+         * Whether parallel workers must discard any remaining fields.
+         */
+        private boolean stopped;
+
         @Override
         public void accept(final Object value) throws IOException {
             if (newRecord) {
-                emptyFirst = format.printRecordValue(value, appendable, !emptyFirst);
-                if (!emptyFirst) {
-                    newRecord = false;
-                }
+                emptyFirst = printRecordValue(value, emptyFirst);
             } else {
                 format.printRecordValue(value, appendable, false);
+            }
+        }
+
+        /**
+         * Serializes a parallel worker's write with {@link #stop()} without reacquiring the printer lock.
+         *
+         * @param value The field to print.
+         * @throws IOException If an I/O error occurs.
+         */
+        private synchronized void acceptParallel(final Object value) throws IOException {
+            if (!stopped) {
+                accept(value);
             }
         }
 
@@ -118,11 +133,14 @@ public final class CSVPrinter implements Flushable, Closeable {
          * @throws IOException If an I/O error occurs.
          */
         private void finish() throws IOException {
-            if (emptyFirst) {
-                format.printQuotedEmpty(appendable);
-                newRecord = false;
-            }
-            println();
+            endOfRecord(emptyFirst);
+        }
+
+        /**
+         * Waits for a write in progress and prevents later writes. A parallel stream can report a failure while other workers are still running.
+         */
+        private synchronized void stop() {
+            stopped = true;
         }
     }
 
@@ -222,6 +240,21 @@ public final class CSVPrinter implements Flushable, Closeable {
     }
 
     /**
+     * Ends the current record while the caller holds the printer lock.
+     *
+     * @param emptyFirst Whether the entire record is a deferred empty field.
+     * @throws IOException If an I/O error occurs.
+     */
+    private void endOfRecord(final boolean emptyFirst) throws IOException {
+        if (emptyFirst) {
+            format.printQuotedEmpty(appendable);
+            newRecord = false;
+        }
+        format.println(appendable);
+        newRecord = true;
+    }
+
+    /**
      * Flushes the underlying stream.
      *
      * @throws IOException
@@ -305,7 +338,7 @@ public final class CSVPrinter implements Flushable, Closeable {
                 return;
             }
             if (!newRecord) {
-                println();
+                endOfRecord(false);
             }
             appendable.append(format.getCommentMarker().charValue()); // Explicit unboxing is intentional
             appendable.append(SP);
@@ -375,8 +408,7 @@ public final class CSVPrinter implements Flushable, Closeable {
     public void println() throws IOException {
         lock.lock();
         try {
-            format.println(appendable);
-            newRecord = true;
+            endOfRecord(false);
         } finally {
             lock.unlock();
         }
@@ -393,11 +425,21 @@ public final class CSVPrinter implements Flushable, Closeable {
      * @param values The values to output, or {@code null} for an empty iterable.
      * @throws IOException If an I/O error occurs.
      */
-    @SuppressWarnings("resource")
     public void printRecord(final Iterable<?> values) throws IOException {
         lock.lock();
         try {
-            printRecordValues(IOStream.of(values));
+            final RecordPrinter record = new RecordPrinter();
+            if (values != null) {
+                // Preserve bulk traversal. Polling an iterator can drain a flatMap and close its readers before the first field is printed.
+                values.spliterator().forEachRemaining(value -> {
+                    try {
+                        record.accept(value);
+                    } catch (final IOException e) {
+                        throw Erase.rethrow(e); // Propagate the original IOException through the Consumer.
+                    }
+                });
+            }
+            record.finish();
             recordCount++;
         } finally {
             lock.unlock();
@@ -416,7 +458,18 @@ public final class CSVPrinter implements Flushable, Closeable {
      * @throws IOException If an I/O error occurs.
      */
     public void printRecord(final Object... values) throws IOException {
-        printRecord(Arrays.asList(values));
+        Objects.requireNonNull(values, "values");
+        lock.lock();
+        try {
+            boolean emptyFirst = false;
+            for (final Object value : values) {
+                emptyFirst = printRecordValue(value, emptyFirst);
+            }
+            endOfRecord(emptyFirst);
+            recordCount++;
+        } finally {
+            lock.unlock();
+        }
     }
 
     /**
@@ -425,6 +478,11 @@ public final class CSVPrinter implements Flushable, Closeable {
      * <p>
      * Values are quoted and escaped as described by {@link CSVFormat#printRecord(Appendable, Object...)}. This method ends the record, so there is no need
      * to call {@link #println()}. The caller remains responsible for closing the stream.
+     * </p>
+     *
+     * <p>
+     * If a parallel stream fails, this method waits for any field write in progress and prevents further writes from that stream before propagating the
+     * failure. The output may contain a partial record, which is not counted.
      * </p>
      *
      * @param stream The values to output.
@@ -668,6 +726,28 @@ public final class CSVPrinter implements Flushable, Closeable {
     }
 
     /**
+     * Prints a field while the caller holds the printer lock.
+     *
+     * <p>
+     * Leave the printer at the start of the record until the first field or its following delimiter has been written. If the first write fails, a retry
+     * must not inherit a pending empty field.
+     * </p>
+     *
+     * @param value The field to print.
+     * @param emptyFirst Whether the previous field was a deferred empty first field.
+     * @return Whether this field is a deferred empty first field.
+     * @throws IOException If an I/O error occurs.
+     */
+    private boolean printRecordValue(final Object value, final boolean emptyFirst) throws IOException {
+        final boolean first = newRecord;
+        final boolean deferred = format.printRecordValue(value, appendable, first && !emptyFirst);
+        if (first && !deferred) {
+            newRecord = false;
+        }
+        return deferred;
+    }
+
+    /**
      * Writes one record in encounter order, leaving the caller to count it if appropriate.
      *
      * @param values The fields to print.
@@ -675,7 +755,15 @@ public final class CSVPrinter implements Flushable, Closeable {
      */
     private void printRecordValues(final IOStream<?> values) throws IOException {
         final RecordPrinter record = new RecordPrinter();
-        values.forEachOrdered(record);
+        if (values.isParallel()) {
+            try {
+                values.forEachOrdered(record::acceptParallel);
+            } finally {
+                record.stop();
+            }
+        } else {
+            values.forEachOrdered(record);
+        }
         record.finish();
     }
 }

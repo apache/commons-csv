@@ -1885,20 +1885,15 @@ class CSVPrinterTest {
     }
 
     /**
-     * Test to target the use of {@link IOUtils#copy(java.io.Reader, Appendable)} which directly buffers the value from the Reader to the Appendable.
+     * Tests {@link IOUtils#copy(Reader, Appendable)} with an output that is neither a {@link Writer} nor a {@link StringBuilder}.
      *
-     * <p>
-     * Requires the format to have no quote or escape character, value to be a {@link Reader Reader} and the output <em>MUST NOT</em> be a {@link Writer Writer}
-     * but some other Appendable.
-     * </p>
-     *
-     * @throws IOException Not expected to happen
+     * @throws IOException If printing fails.
      */
     @Test
     void testPrintReaderWithoutQuoteToAppendable() throws IOException {
-        final StringBuilder sb = new StringBuilder();
+        final StringBuffer sb = new StringBuffer();
         final String content = "testValue";
-        try (CSVPrinter printer = new CSVPrinter(sb, CSVFormat.DEFAULT.withQuote(null))) {
+        try (CSVPrinter printer = CSVFormat.DEFAULT.builder().setQuote(null).get().print(sb)) {
             assertInitialState(printer);
             final StringReader value = new StringReader(content);
             printer.print(value);

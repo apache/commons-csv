@@ -29,7 +29,6 @@ import java.io.NotActiveException;
 import java.io.ObjectInputStream;
 import java.io.Reader;
 import java.io.Serializable;
-import java.io.StringWriter;
 import java.io.Writer;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
@@ -48,6 +47,7 @@ import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.function.IOStream;
 import org.apache.commons.io.function.Uncheck;
 import org.apache.commons.io.output.AppendableOutputStream;
+import org.apache.commons.io.output.StringBuilderWriter;
 
 /**
  * Specifies the format of a CSV file for parsing and writing.
@@ -258,6 +258,11 @@ public final class CSVFormat implements Serializable {
         private String delimiter;
 
         /**
+         * Read-only delimiter characters shared with formats built from this builder. Replaced when the delimiter changes.
+         */
+        private char[] delimiterChars;
+
+        /**
          * How duplicate header names are handled.
          */
         private DuplicateHeaderMode duplicateHeaderMode;
@@ -364,6 +369,7 @@ public final class CSVFormat implements Serializable {
             this.autoFlush = csvFormat.autoFlush;
             this.commentMarker = csvFormat.commentMarker;
             this.delimiter = csvFormat.delimiter;
+            this.delimiterChars = csvFormat.delimiterChars;
             this.duplicateHeaderMode = csvFormat.duplicateHeaderMode;
             this.escapeCharacter = csvFormat.escapeCharacter;
             this.headerComments = csvFormat.headerComments;
@@ -572,6 +578,7 @@ public final class CSVFormat implements Serializable {
                 throw new IllegalArgumentException("The delimiter cannot be empty");
             }
             this.delimiter = delimiter;
+            this.delimiterChars = delimiter.toCharArray();
             return this;
         }
 
@@ -1808,6 +1815,11 @@ public final class CSVFormat implements Serializable {
     private final String delimiter;
 
     /**
+     * Read-only delimiter characters shared by format copies for printing. Never exposed to callers.
+     */
+    private transient char[] delimiterChars;
+
+    /**
      * Set to null if escaping is disabled.
      */
     private final Character escapeCharacter;
@@ -1908,6 +1920,7 @@ public final class CSVFormat implements Serializable {
         this.autoFlush = builder.autoFlush;
         this.commentMarker = builder.commentMarker;
         this.delimiter = builder.delimiter;
+        this.delimiterChars = builder.delimiterChars;
         this.duplicateHeaderMode = builder.duplicateHeaderMode;
         this.escapeCharacter = builder.escapeCharacter;
         this.headerComments = builder.headerComments;
@@ -2049,13 +2062,22 @@ public final class CSVFormat implements Serializable {
      * @throws IOException If an I/O error occurs while reading a streamed value.
      */
     private String format_(final Object... values) throws IOException {
-        final StringWriter out = new StringWriter();
-        try (CSVPrinter csvPrinter = new CSVPrinter(out, this)) {
-            csvPrinter.printRecord(values);
-            final String res = out.toString();
-            final int len = recordSeparator != null ? res.length() - recordSeparator.length() : res.length();
-            return res.substring(0, len);
+        final StringBuilder out = new StringBuilder();
+        if (headers == null && headerComments == null) {
+            // The buffer belongs to this call, so there is no need to construct a printer or lock the shared format.
+            printRecordValues(out, Objects.requireNonNull(values, "values"));
+            if (trailingDelimiter) {
+                out.append(delimiter);
+            }
+        } else {
+            try (CSVPrinter csvPrinter = new CSVPrinter(out, this)) {
+                csvPrinter.printRecord(values);
+            }
+            if (recordSeparator != null) {
+                out.setLength(out.length() - recordSeparator.length());
+            }
         }
+        return out.toString();
     }
 
     /**
@@ -2667,6 +2689,10 @@ public final class CSVFormat implements Serializable {
     /**
      * Prints a field of a record, deferring the quotes around an empty first field in minimal mode.
      *
+     * <p>
+     * The caller owns the output buffer or serializes writes with the format's write lock or the printer's record lock.
+     * </p>
+     *
      * @param value The value to output.
      * @param out Where to print the value.
      * @param newRecord Whether this is the first field.
@@ -2674,48 +2700,46 @@ public final class CSVFormat implements Serializable {
      * @throws IOException If an I/O error occurs.
      */
     boolean printRecordValue(final Object value, final Appendable out, final boolean newRecord) throws IOException {
-        synchronized (writeLock) {
-            // Only call CharSequence.toString() if you have to, helps GC-free use cases.
-            CharSequence charSequence;
-            if (value == null) {
-                // https://issues.apache.org/jira/browse/CSV-203
-                if (nullString == null) {
-                    charSequence = Constants.EMPTY;
-                } else if (QuoteMode.ALL == quoteMode) {
-                    charSequence = quotedNullString;
-                } else {
-                    charSequence = nullString;
-                }
-            } else if (value instanceof CharSequence) {
-                charSequence = (CharSequence) value;
-            } else if (value instanceof Reader) {
-                print((Reader) value, out, newRecord);
-                return false;
-            } else if (value instanceof InputStream) {
-                print((InputStream) value, out, newRecord);
-                return false;
+        // Only call CharSequence.toString() if you have to, helps GC-free use cases.
+        CharSequence charSequence;
+        if (value == null) {
+            // https://issues.apache.org/jira/browse/CSV-203
+            if (nullString == null) {
+                charSequence = Constants.EMPTY;
+            } else if (QuoteMode.ALL == quoteMode) {
+                charSequence = quotedNullString;
             } else {
-                charSequence = value.toString();
+                charSequence = nullString;
             }
-            charSequence = getTrim() ? trim(charSequence) : charSequence;
-            final int len = charSequence.length();
-            if (!newRecord) {
-                out.append(getDelimiterString());
-            } else if (len == 0 && isQuoteCharacterSet() && isMinimalQuoteMode()) {
-                // A following delimiter keeps the line non-empty. Other quote modes have their own null handling (CSV-203).
-                return true;
-            }
-            if (value == null) {
-                out.append(charSequence);
-            } else if (isQuoteCharacterSet()) {
-                printWithQuotes(value, charSequence, out);
-            } else if (isEscapeCharacterSet()) {
-                printWithEscapes(charSequence, out);
-            } else {
-                out.append(charSequence, 0, len);
-            }
+        } else if (value instanceof CharSequence) {
+            charSequence = (CharSequence) value;
+        } else if (value instanceof Reader) {
+            print((Reader) value, out, newRecord);
             return false;
+        } else if (value instanceof InputStream) {
+            print((InputStream) value, out, newRecord);
+            return false;
+        } else {
+            charSequence = value.toString();
         }
+        charSequence = getTrim() ? trim(charSequence) : charSequence;
+        final int len = charSequence.length();
+        if (!newRecord) {
+            out.append(getDelimiterString());
+        } else if (len == 0 && isQuoteCharacterSet() && isMinimalQuoteMode()) {
+            // A following delimiter keeps the line non-empty. Other quote modes have their own null handling (CSV-203).
+            return true;
+        }
+        if (value == null) {
+            out.append(charSequence);
+        } else if (isQuoteCharacterSet()) {
+            printWithQuotes(value, charSequence, out);
+        } else if (isEscapeCharacterSet()) {
+            printWithEscapes(charSequence, out);
+        } else {
+            out.append(charSequence, 0, len);
+        }
+        return false;
     }
 
     /**
@@ -2768,6 +2792,11 @@ public final class CSVFormat implements Serializable {
             printWithEscapes(reader, out);
         } else if (out instanceof Writer) {
             IOUtils.copyLarge(reader, (Writer) out);
+        } else if (out instanceof StringBuilder) {
+            // Keep reading full buffers even after a short read when format() builds a record in memory.
+            try (StringBuilderWriter writer = new StringBuilderWriter((StringBuilder) out)) {
+                IOUtils.copyLarge(reader, writer);
+            }
         } else {
             IOUtils.copy(reader, out);
         }
@@ -2808,16 +2837,15 @@ public final class CSVFormat implements Serializable {
 
     /**
      * Writes the quote pair for a single empty field so readers that ignore empty lines retain the record.
+     * The same locking rules apply as for {@link #printRecordValue(Object, Appendable, boolean)}.
      *
      * @param out Where to print the quotes.
      * @throws IOException If an I/O error occurs.
      */
     void printQuotedEmpty(final Appendable out) throws IOException {
-        synchronized (writeLock) {
-            final char quote = quoteCharacter.charValue();
-            out.append(quote);
-            out.append(quote);
-        }
+        final char quote = quoteCharacter.charValue();
+        out.append(quote);
+        out.append(quote);
     }
 
     /**
@@ -2842,13 +2870,23 @@ public final class CSVFormat implements Serializable {
      */
     public void printRecord(final Appendable appendable, final Object... values) throws IOException {
         synchronized (writeLock) {
-            for (int i = 0; i < values.length; i++) {
-                final boolean emptyFirst = printRecordValue(values[i], appendable, i == 0);
-                if (emptyFirst && values.length == 1) {
-                    printQuotedEmpty(appendable);
-                }
-            }
+            printRecordValues(appendable, values);
             println(appendable);
+        }
+    }
+
+    /**
+     * Prints the fields to a caller-owned or locked output, omitting any trailing delimiter and record separator.
+     *
+     * @param appendable Where to write.
+     * @param values The values to output.
+     * @throws IOException If an I/O error occurs.
+     */
+    private void printRecordValues(final Appendable appendable, final Object[] values) throws IOException {
+        for (int i = 0; i < values.length; i++) {
+            if (printRecordValue(values[i], appendable, i == 0) && values.length == 1) {
+                printQuotedEmpty(appendable);
+            }
         }
     }
 
@@ -2863,7 +2901,7 @@ public final class CSVFormat implements Serializable {
         int start = 0;
         int pos = 0;
         final int end = charSeq.length();
-        final char[] delimArray = getDelimiterCharArray();
+        final char[] delimArray = delimiterChars;
         final int delimLength = delimArray.length;
         final char escape = getEscapeChar();
         final boolean quoteSet = isQuoteCharacterSet();
@@ -2894,9 +2932,10 @@ public final class CSVFormat implements Serializable {
                 }
                 escape(c, appendable);
                 if (isDelimiterStart) {
+                    // The entire delimiter matched, so its remaining characters need not be read from the input again.
                     for (int i = 1; i < delimLength; i++) {
                         pos++;
-                        escape(charSeq.charAt(pos), appendable);
+                        escape(delimArray[i], appendable);
                     }
                 }
                 start = pos + 1; // start on the current char after this one
@@ -2922,7 +2961,7 @@ public final class CSVFormat implements Serializable {
         int pos = 0;
         @SuppressWarnings("resource") // Temp reader on input reader.
         final ExtendedBufferedReader bufferedReader = new ExtendedBufferedReader(reader);
-        final char[] delimArray = getDelimiterCharArray();
+        final char[] delimArray = delimiterChars;
         final int delimLength = delimArray.length;
         final char escape = getEscapeChar();
         final boolean quoteSet = isQuoteCharacterSet();
@@ -2998,7 +3037,7 @@ public final class CSVFormat implements Serializable {
         int start = 0;
         int pos = 0;
         final int len = charSeq.length();
-        final char[] delim = getDelimiterCharArray();
+        final char[] delim = delimiterChars;
         final int delimLength = delim.length;
         final char quoteChar = getQuoteCharacter().charValue(); // Explicit unboxing is intentional
         // If escape char not specified, default to the quote char
@@ -3133,6 +3172,7 @@ public final class CSVFormat implements Serializable {
         } catch (final IllegalArgumentException e) {
             throw (InvalidObjectException) new InvalidObjectException(e.getMessage()).initCause(e);
         }
+        delimiterChars = delimiter.toCharArray();
     }
 
     @Override

@@ -27,13 +27,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.Reader;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.util.Arrays;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
+import java.util.Spliterator;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
@@ -44,6 +52,7 @@ import org.h2.tools.SimpleResultSet;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests <a href="https://issues.apache.org/jira/browse/CSV-165">CSV-165</a> quoting of empty first fields.
@@ -78,6 +87,52 @@ class JiraCsv165Test {
     }
 
     /**
+     * Waits for the other stream worker and fails the test if it stalls.
+     *
+     * @param latch The event to await.
+     */
+    private static void await(final CountDownLatch latch) {
+        try {
+            assertTrue(latch.await(5, TimeUnit.SECONDS));
+        } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(e);
+        }
+    }
+
+    /**
+     * Prints a stream directly or through a single-use iterable that exposes both forms of traversal.
+     *
+     * <p>
+     * Delegating {@link Iterable#spliterator()} to the stream preserves bulk traversal on every supported JDK. Polling the iterator can buffer a whole
+     * nested stream before the printer sees its first value.
+     * </p>
+     *
+     * @param <T> The field type.
+     * @param printer The destination.
+     * @param values The fields to print.
+     * @param iterable Whether to use the iterable overload.
+     * @throws IOException If printing fails.
+     */
+    private static <T> void printRecord(final CSVPrinter printer, final Stream<T> values, final boolean iterable) throws IOException {
+        if (iterable) {
+            printer.printRecord(new Iterable<T>() {
+                @Override
+                public Iterator<T> iterator() {
+                    return values.iterator();
+                }
+
+                @Override
+                public Spliterator<T> spliterator() {
+                    return values.spliterator();
+                }
+            });
+        } else {
+            printer.printRecord(values);
+        }
+    }
+
+    /**
      * Tests zero, one, and several fields, including the four empty fields reported in CSV-165.
      *
      * @throws IOException If printing or parsing fails.
@@ -101,22 +156,88 @@ class JiraCsv165Test {
     /**
      * Tests that a failed first delimiter stops the stream and leaves no pending field in the next record.
      *
+     * @param iterable Whether to use the iterable overload.
      * @throws IOException If an unexpected I/O error occurs.
      */
-    @Test
-    void testFailedDelimiterWrite() throws IOException {
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void testFailedDelimiterWrite(final boolean iterable) throws IOException {
         final TestWriter out = new TestWriter();
         out.writeFailure = new IOException("Failed to write delimiter");
         final AtomicInteger generated = new AtomicInteger();
         try (CSVPrinter printer = CSVFormat.DEFAULT.print(out);
-                Stream<String> values = Stream.of("", "a", "b").peek(value -> generated.incrementAndGet())) {
-            assertSame(out.writeFailure, assertThrows(IOException.class, () -> printer.printRecord(values)));
+                Stream<String> values = Stream.of(Arrays.asList("", "a", "b")).flatMap(row -> row.stream().peek(value -> generated.incrementAndGet()))) {
+            assertSame(out.writeFailure, assertThrows(IOException.class, () -> printRecord(printer, values, iterable)));
             assertEquals(2, generated.get(), "The first write is the delimiter before the second field.");
             assertEquals(0, printer.getRecordCount());
             out.writeFailure = null;
             printer.printRecord("next");
             assertEquals("next\r\n", out.text.toString());
             assertEquals(1, printer.getRecordCount());
+        }
+    }
+
+    /**
+     * Tests that a failed parallel stream cannot write to the printer after the call returns.
+     *
+     * @param writing Whether to pause the first field inside the printer or before the stream delivers it.
+     * @throws Exception If printing or coordinating the workers fails.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void testFailedParallelStream(final boolean writing) throws Exception {
+        final CountDownLatch paused = new CountDownLatch(1);
+        final CountDownLatch failing = new CountDownLatch(1);
+        final CountDownLatch resume = new CountDownLatch(1);
+        final Object first = new Object() {
+            @Override
+            public String toString() {
+                if (writing) {
+                    paused.countDown();
+                    await(resume);
+                }
+                return "first";
+            }
+        };
+        final StringWriter out = new StringWriter();
+        final ForkJoinPool pool = new ForkJoinPool(2);
+        try (CSVPrinter printer = CSVFormat.DEFAULT.print(out)) {
+            final Future<?> attempt = pool.submit(() -> {
+                try (Stream<Object> values = Stream.of(first, "fail").parallel().map(value -> {
+                    if (value == first) {
+                        if (!writing) {
+                            paused.countDown();
+                            await(resume);
+                        }
+                        return value;
+                    }
+                    await(paused);
+                    failing.countDown();
+                    throw new IllegalStateException("Second field failed");
+                })) {
+                    assertThrows(IllegalStateException.class, () -> printer.printRecord(values));
+                }
+            });
+            await(failing);
+            if (writing) {
+                // A field already being written must finish before the printer is released.
+                assertThrows(TimeoutException.class, () -> attempt.get(100, TimeUnit.MILLISECONDS));
+                resume.countDown();
+            }
+            attempt.get(5, TimeUnit.SECONDS);
+            assertEquals(0, printer.getRecordCount());
+            if (writing) {
+                printer.println();
+            }
+            printer.printRecord("next");
+            resume.countDown();
+            pool.shutdown();
+            assertTrue(pool.awaitTermination(5, TimeUnit.SECONDS));
+            assertEquals(writing ? "first\r\nnext\r\n" : "next\r\n", out.toString());
+            assertEquals(1, printer.getRecordCount());
+        } finally {
+            resume.countDown();
+            pool.shutdownNow();
         }
     }
 
@@ -161,6 +282,54 @@ class JiraCsv165Test {
     }
 
     /**
+     * Tests that a header comment without column names precedes the formatted record and that the trailing delimiter is retained.
+     */
+    @Test
+    void testFormatHeaderComment() {
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setCommentMarker('#').setHeaderComments("note").setTrailingDelimiter(true).get();
+        assertEquals("# note\r\n,x,", format.format("", "x"));
+    }
+
+    /**
+     * Tests that a short first read does not reduce the remaining unquoted field to single-character reads.
+     *
+     * @throws IOException If closing the reader fails.
+     */
+    @Test
+    void testFormatReaderAfterShortRead() throws IOException {
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setQuote(null).get();
+        final String value = StringUtils.repeat('x', 4096);
+        final AtomicInteger reads = new AtomicInteger();
+        try (Reader reader = new StringReader(value) {
+            @Override
+            public int read(final char[] buffer, final int offset, final int length) throws IOException {
+                return super.read(buffer, offset, reads.incrementAndGet() == 1 ? Math.min(1, length) : length);
+            }
+        }) {
+            assertEquals("," + value, format.format("", reader));
+            assertTrue(reads.get() < value.length(), "The printer should resume bulk reads.");
+        }
+    }
+
+    /**
+     * Tests that readers and character sequences escape multi-character delimiters alike after an empty first field, including adjacent matches and
+     * a partial match.
+     *
+     * @throws IOException If printing fails.
+     */
+    @Test
+    void testFormatReaderWithEscapes() throws IOException {
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setDelimiter("||").setQuote(null).setEscape('!').get();
+        assertEquals("||a!|!|b", format.format("", "a||b"));
+        assertEquals("||a!|!|b", format.format("", new StringReader("a||b")));
+        final CSVFormat brackets = format.builder().setDelimiter("[|]").get();
+        final String value = "a[|][|]b[|x";
+        final String expected = "[|]a![!|!]![!|!]b[|x";
+        assertRecord(brackets, expected, "", new StringBuilder(value));
+        assertEquals(expected, brackets.format("", new StringReader(value)));
+    }
+
+    /**
      * Tests that headers and nested records make independent quoting decisions.
      *
      * @throws IOException If printing fails.
@@ -178,7 +347,7 @@ class JiraCsv165Test {
     }
 
     /**
-     * Tests immediate output for a single print call and continuation of an already started record.
+     * Tests immediate output, continuation of a started record, and starting a new record after an explicit line break.
      *
      * @throws IOException If printing fails.
      */
@@ -191,9 +360,12 @@ class JiraCsv165Test {
             printer.printRecord("", "x");
             printer.print("a");
             printer.printRecord("");
+            printer.print("");
+            printer.println();
             printer.printRecord("", "b");
+            assertEquals(3, printer.getRecordCount());
         }
-        assertEquals("\"\",,x\r\na,\r\n,b\r\n", out.toString());
+        assertEquals("\"\",,x\r\na,\r\n\"\"\r\n,b\r\n", out.toString());
         final StringBuilder direct = new StringBuilder();
         CSVFormat.DEFAULT.print(null, direct, true);
         assertEquals("\"\"", direct.toString());
@@ -318,18 +490,20 @@ class JiraCsv165Test {
     /**
      * Tests that the printer reads each field before the stream reuses its buffer for the next field.
      *
+     * @param iterable Whether to use the iterable overload.
      * @throws IOException If printing fails.
      */
-    @Test
-    void testReusedStreamBuffer() throws IOException {
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void testReusedStreamBuffer(final boolean iterable) throws IOException {
         final StringWriter out = new StringWriter();
         final StringBuilder buffer = new StringBuilder();
         try (CSVPrinter printer = CSVFormat.DEFAULT.print(out);
-                Stream<StringBuilder> values = Stream.of("", "x", "y,z").map(value -> {
+                Stream<StringBuilder> values = Stream.of(Arrays.asList("", "x", "y,z")).flatMap(row -> row.stream().map(value -> {
                     buffer.setLength(0);
                     return buffer.append(value);
-                })) {
-            printer.printRecord(values);
+                }))) {
+            printRecord(printer, values, iterable);
         }
         assertEquals(",x,\"y,z\"\r\n", out.toString());
     }
@@ -337,10 +511,12 @@ class JiraCsv165Test {
     /**
      * Tests that character and binary streams keep their own quoting rules and are consumed while available.
      *
+     * @param iterable Whether to use the iterable overload.
      * @throws IOException If printing fails.
      */
-    @Test
-    void testStreamedValues() throws IOException {
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void testStreamedValues(final boolean iterable) throws IOException {
         final StringWriter out = new StringWriter();
         final AtomicBoolean closed = new AtomicBoolean();
         try (CSVPrinter printer = CSVFormat.DEFAULT.print(out);
@@ -348,7 +524,7 @@ class JiraCsv165Test {
                     final StringReader reader = new StringReader(value);
                     return Stream.of(reader).onClose(reader::close);
                 }).onClose(() -> closed.set(true))) {
-            printer.printRecord(values);
+            printRecord(printer, values, iterable);
             assertFalse(closed.get());
             printer.printRecord(new ByteArrayInputStream(new byte[0]), "b");
             printer.printRecord("", new StringReader("c"));
@@ -367,6 +543,7 @@ class JiraCsv165Test {
         final CSVFormat format = CSVFormat.DEFAULT.builder().setQuote('\'').setDelimiter("||").setTrailingDelimiter(true).get();
         assertRecord(format, "''||", "");
         assertRecord(format, "||'a||b'||||", "", "a||b", "");
+        assertRecord(format, "||'a|'||'b\u2003'||", "", "a|", "b\u2003");
         try (CSVParser parser = CSVParser.parse(format.format("", "a||b", ""), format)) {
             assertEquals(Arrays.asList("", "a||b", ""), parser.getRecords().get(0).toList());
         }
