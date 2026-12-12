@@ -2030,7 +2030,7 @@ public final class CSVFormat implements Serializable {
      * <p>
      * When a comment marker is configured, the result starts with any configured header comments. Unless {@link #getSkipHeaderRecord()} is {@code true},
      * it then includes the configured header. The supplied values follow as one record, with the final record separator removed. Any configured trailing
-     * delimiter is retained.
+     * delimiter is retained. Empty first fields follow the same rules as {@link #printRecord(Appendable, Object...)}.
      * </p>
      *
      * @param values The values to format.
@@ -2633,7 +2633,8 @@ public final class CSVFormat implements Serializable {
      *
      * <p>
      * The value is escaped or encapsulated according to this format. This method can be used without creating a {@link CSVPrinter}.
-     * A delimiter is written before the value unless {@code newRecord} is {@code true}.
+     * A delimiter is written before the value unless {@code newRecord} is {@code true}. With quoting enabled in {@link QuoteMode#MINIMAL} mode, this method
+     * quotes an empty first field because it may be the only field. Use {@link #printRecord(Appendable, Object...)} to supply the entire record.
      * </p>
      *
      * <p>
@@ -2657,7 +2658,23 @@ public final class CSVFormat implements Serializable {
      */
     public void print(final Object value, final Appendable out, final boolean newRecord) throws IOException {
         synchronized (writeLock) {
-            // null values are considered empty
+            if (printRecordValue(value, out, newRecord)) {
+                printQuotedEmpty(out);
+            }
+        }
+    }
+
+    /**
+     * Prints a field of a record, deferring the quotes around an empty first field in minimal mode.
+     *
+     * @param value The value to output.
+     * @param out Where to print the value.
+     * @param newRecord Whether this is the first field.
+     * @return Whether the caller must invoke {@link #printQuotedEmpty(Appendable)} if the record ends here.
+     * @throws IOException If an I/O error occurs.
+     */
+    boolean printRecordValue(final Object value, final Appendable out, final boolean newRecord) throws IOException {
+        synchronized (writeLock) {
             // Only call CharSequence.toString() if you have to, helps GC-free use cases.
             CharSequence charSequence;
             if (value == null) {
@@ -2673,54 +2690,31 @@ public final class CSVFormat implements Serializable {
                 charSequence = (CharSequence) value;
             } else if (value instanceof Reader) {
                 print((Reader) value, out, newRecord);
-                return;
+                return false;
             } else if (value instanceof InputStream) {
                 print((InputStream) value, out, newRecord);
-                return;
+                return false;
             } else {
                 charSequence = value.toString();
             }
             charSequence = getTrim() ? trim(charSequence) : charSequence;
-            print(value, charSequence, out, newRecord);
-        }
-    }
-
-    /**
-     * Prints a converted value using this format's null, quoting, and escaping rules.
-     *
-     * @param object The original value, used to distinguish nulls and numbers.
-     * @param value The converted and, if requested, trimmed value.
-     * @param out The output.
-     * @param newRecord Whether this is the first value in a record.
-     * @throws IOException If an I/O error occurs.
-     */
-    private void print(final Object object, final CharSequence value, final Appendable out, final boolean newRecord) throws IOException {
-        synchronized (writeLock) {
-            final int offset = 0;
-            final int len = value.length();
+            final int len = charSequence.length();
             if (!newRecord) {
                 out.append(getDelimiterString());
+            } else if (len == 0 && isQuoteCharacterSet() && isMinimalQuoteMode()) {
+                // A following delimiter keeps the line non-empty. Other quote modes have their own null handling (CSV-203).
+                return true;
             }
-            if (object == null) {
-                if (len == 0 && newRecord && isQuoteCharacterSet() && isMinimalQuoteMode()) {
-                    // Encapsulate like printWithQuotes does for an empty value that starts a record: an
-                    // unquoted one makes the whole line empty, and a parser with ignoreEmptyLines enabled
-                    // then drops the record. ALL, ALL_NON_NULL, and NON_NUMERIC are excluded because they
-                    // encode null as the bare empty field, distinct from a quoted empty string (CSV-203).
-                    final char quoteChar = quoteCharacter.charValue(); // Explicit unboxing is intentional
-                    out.append(quoteChar);
-                    out.append(quoteChar);
-                } else {
-                    out.append(value);
-                }
+            if (value == null) {
+                out.append(charSequence);
             } else if (isQuoteCharacterSet()) {
-                // The original object is needed so can check for Number
-                printWithQuotes(object, value, out, newRecord);
+                printWithQuotes(value, charSequence, out);
             } else if (isEscapeCharacterSet()) {
-                printWithEscapes(value, out);
+                printWithEscapes(charSequence, out);
             } else {
-                out.append(value, offset, len);
+                out.append(charSequence, 0, len);
             }
+            return false;
         }
     }
 
@@ -2813,12 +2807,32 @@ public final class CSVFormat implements Serializable {
     }
 
     /**
+     * Writes the quote pair for a single empty field so readers that ignore empty lines retain the record.
+     *
+     * @param out Where to print the quotes.
+     * @throws IOException If an I/O error occurs.
+     */
+    void printQuotedEmpty(final Appendable out) throws IOException {
+        synchronized (writeLock) {
+            final char quote = quoteCharacter.charValue();
+            out.append(quote);
+            out.append(quote);
+        }
+    }
+
+    /**
      * Prints the given {@code values} to {@code appendable} as a single record.
      *
      * <p>
      * Values are printed according to {@link #print(Object, Appendable, boolean)}. Quoting and escaping depend on this format; with quoting enabled, embedded
      * line breaks can remain literal characters inside quoted values. This method then calls {@link #println(Appendable)} to append any configured trailing
      * delimiter and record separator, so the caller does not need to call it separately.
+     * </p>
+     *
+     * <p>
+     * With quoting enabled in {@link QuoteMode#MINIMAL} mode, an empty first field is quoted only when it is the sole field. This also applies to values
+     * that are empty after conversion and trimming, including empty null markers. For {@link Reader} and {@link InputStream} values, see
+     * {@link #print(Object, Appendable, boolean)}.
      * </p>
      *
      * @param appendable Where to write.
@@ -2829,7 +2843,10 @@ public final class CSVFormat implements Serializable {
     public void printRecord(final Appendable appendable, final Object... values) throws IOException {
         synchronized (writeLock) {
             for (int i = 0; i < values.length; i++) {
-                print(values[i], appendable, i == 0);
+                final boolean emptyFirst = printRecordValue(values[i], appendable, i == 0);
+                if (emptyFirst && values.length == 1) {
+                    printQuotedEmpty(appendable);
+                }
             }
             println(appendable);
         }
@@ -2974,10 +2991,9 @@ public final class CSVFormat implements Serializable {
      * @param object The original value, used to distinguish numbers from other objects.
      * @param charSeq The character sequence to print.
      * @param out The output.
-     * @param newRecord Whether this is the first value in a record.
      * @throws IOException If an I/O error occurs.
      */
-    private void printWithQuotes(final Object object, final CharSequence charSeq, final Appendable out, final boolean newRecord) throws IOException {
+    private void printWithQuotes(final Object object, final CharSequence charSeq, final Appendable out) throws IOException {
         boolean quote = false;
         int start = 0;
         int pos = 0;
@@ -3006,15 +3022,7 @@ public final class CSVFormat implements Serializable {
             printWithEscapes(charSeq, out);
             return;
         case MINIMAL:
-            if (len <= 0) {
-                // Always quote an empty token that is the first
-                // on the line, as it may be the only thing on the
-                // line. If it were not quoted in that case,
-                // an empty line has no tokens.
-                if (newRecord) {
-                    quote = true;
-                }
-            } else {
+            if (len > 0) {
                 char c = charSeq.charAt(pos);
                 if (c <= Constants.COMMENT || Character.isWhitespace(c) || isCommentMarkerSet() && c == commentMarker.charValue()) {
                     // Some other chars at the start of a value caused the parser to fail, so for now

@@ -36,14 +36,14 @@ class JiraCsv227Test {
     @Test
     public void test() throws IOException {
         final StringBuilder out = new StringBuilder();
-        try (CSVPrinter printer = new CSVPrinter(out, CSVFormat.DEFAULT.withQuoteMode(QuoteMode.MINIMAL))) {
+        try (CSVPrinter printer = new CSVPrinter(out, CSVFormat.DEFAULT.builder().setQuoteMode(QuoteMode.MINIMAL).get())) {
             printer.printRecord("ㅁㅎㄷㄹ", "ㅁㅎㄷㄹ", "", "test2");
             printer.printRecord("한글3", "hello3", "3한글3", "test3");
             printer.printRecord("", "hello4", "", "test4");
         }
         // ㅁㅎㄷㄹ,ㅁㅎㄷㄹ,,test2
         // 한글3,hello3,3한글3,test3
-        // "",hello4,,test4
-        assertEquals("ㅁㅎㄷㄹ,ㅁㅎㄷㄹ,,test2\r\n한글3,hello3,3한글3,test3\r\n\"\",hello4,,test4\r\n", out.toString());
+        // ,hello4,,test4
+        assertEquals("ㅁㅎㄷㄹ,ㅁㅎㄷㄹ,,test2\r\n한글3,hello3,3한글3,test3\r\n,hello4,,test4\r\n", out.toString());
     }
 }
