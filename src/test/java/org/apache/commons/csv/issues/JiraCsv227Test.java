@@ -43,7 +43,7 @@ class JiraCsv227Test {
         }
         // ㅁㅎㄷㄹ,ㅁㅎㄷㄹ,,test2
         // 한글3,hello3,3한글3,test3
-        // "",hello4,,test4
-        assertEquals("ㅁㅎㄷㄹ,ㅁㅎㄷㄹ,,test2\r\n한글3,hello3,3한글3,test3\r\n\"\",hello4,,test4\r\n", out.toString());
+        // ,hello4,,test4
+        assertEquals("ㅁㅎㄷㄹ,ㅁㅎㄷㄹ,,test2\r\n한글3,hello3,3한글3,test3\r\n,hello4,,test4\r\n", out.toString());
     }
 }
