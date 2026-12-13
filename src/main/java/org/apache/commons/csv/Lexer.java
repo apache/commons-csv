@@ -561,8 +561,12 @@ final class Lexer implements Closeable {
     }
 
     /**
-     * Reads as many complete fields as possible from the current buffer. If the record ends here, allocate its exact-sized array. Otherwise, save
-     * the completed fields so token parsing can resume at the first field that spans buffers or needs special handling.
+     * Reads as many complete fields as possible from the current buffer.
+     *
+     * <p>
+     * A line ending completes the record. Otherwise, this method appends the completed fields to the caller's list and leaves the reader at the first field
+     * that needs token parsing. Only call this method when the raw values need no trimming, null conversion or trailing delimiter handling.
+     * </p>
      *
      * @param prefix Receives the completed fields only when the record needs further parsing.
      * @return A new array of field values for a complete record, or null to continue with {@link #nextToken(Token)}.
@@ -599,23 +603,24 @@ final class Lexer implements Closeable {
         if (count == 0) {
             return null;
         }
-        final int last = fieldEnds[count - 1];
-        final boolean complete = buffer[last] != separator;
+        // A delimiter leaves a field to parse, even if the next read reaches EOF.
+        final int lastTerminator = fieldEnds[count - 1];
+        final boolean complete = buffer[lastTerminator] != separator;
         final String[] values = complete ? new String[count] : null;
-        int pos = next;
+        int fieldStart = next;
         for (int i = 0; i < count; i++) {
-            final int stop = fieldEnds[i];
-            final int skip = isQuoteChar(buffer[pos]) ? 1 : 0;
-            final int length = stop - pos - 2 * skip;
-            final String value = length == 0 ? "" : new String(buffer, pos + skip, length);
+            final int fieldEnd = fieldEnds[i];
+            final int quoteWidth = isQuoteChar(buffer[fieldStart]) ? 1 : 0;
+            final int length = fieldEnd - fieldStart - 2 * quoteWidth;
+            final String value = length == 0 ? "" : new String(buffer, fieldStart + quoteWidth, length);
             if (values != null) {
                 values[i] = value;
             } else {
                 prefix.add(value);
             }
-            pos = stop + 1;
+            fieldStart = fieldEnd + 1;
         }
-        reader.consume(last - next);
+        reader.consume(lastTerminator - next);
         final int terminator = reader.read();
         isLastTokenDelimiter = !complete;
         if (complete) {

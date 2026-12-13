@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -138,6 +139,26 @@ class CSVParserTest {
             .setHeader("A", "B")
             .get();
     // @formatter:on
+
+    /**
+     * Creates a reader that fails when the parser requests more data after the supplied input.
+     *
+     * @param input The characters available before the failure.
+     * @param failure The exception to throw instead of returning EOF.
+     * @return A reader for the input.
+     */
+    private static Reader newFailingReader(final String input, final IOException failure) {
+        return new StringReader(input) {
+            @Override
+            public int read(final char[] buf, final int off, final int len) throws IOException {
+                final int count = super.read(buf, off, len);
+                if (count == -1) {
+                    throw failure;
+                }
+                return count;
+            }
+        };
+    }
 
     @SuppressWarnings("resource") // caller releases
     private BOMInputStream createBOMInputStream(final String resource) throws IOException {
@@ -348,6 +369,21 @@ class CSVParserTest {
             assertEquals(input.indexOf("next"), next.getCharacterPosition());
             assertEquals(("first\n" + wide).getBytes(UTF_8).length, next.getBytePosition());
             assertNull(parser.nextRecord());
+        }
+    }
+
+    @Test
+    void testBufferedRecordWithSplitFieldAndTrailerComments() throws IOException {
+        final String text = StringUtils.repeat('x', IOUtils.DEFAULT_BUFFER_SIZE);
+        final String input = "first\r\nleft,\"" + text + "\"\r\n# trailer\r\n# end";
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setCommentMarker('#').get();
+        try (CSVParser parser = CSVParser.parse(input, format)) {
+            assertValuesEquals(new String[] { "first" }, parser.nextRecord());
+            assertValuesEquals(new String[] { "left", text }, parser.nextRecord());
+            assertNull(parser.getTrailerComment());
+            assertNull(parser.nextRecord());
+            assertEquals("trailer\nend", parser.getTrailerComment());
+            assertEquals(2, parser.getRecordNumber());
         }
     }
 
@@ -1595,6 +1631,19 @@ class CSVParserTest {
     }
 
     @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void testIteratorIOExceptionAfterCompleteRecord(final boolean useHasNext) throws IOException {
+        final IOException failure = new IOException("Read failed in the second record");
+        try (CSVParser parser = CSVFormat.DEFAULT.parse(newFailingReader("a,b\nleft,\"unfinished", failure))) {
+            final Iterator<CSVRecord> records = parser.iterator();
+            assertValuesEquals(new String[] { "a", "b" }, records.next());
+            final UncheckedIOException exception = assertThrows(UncheckedIOException.class, useHasNext ? records::hasNext : records::next);
+            assertSame(failure, exception.getCause());
+            assertEquals(1, parser.getRecordNumber());
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(longs = { -1, 0, 1, 2, 3, 4, 5, Long.MAX_VALUE })
     void testIteratorMaxRows(final long maxRows) throws Exception {
         final Reader in = new StringReader("a,b,c\n1,2,3\nx,y,z");
@@ -2228,20 +2277,15 @@ class CSVParserTest {
 
     @Test
     void testShortReadReturnsCompleteRecordImmediately() throws IOException {
-        final Reader source = new StringReader("a,\"b,c\",d\n") {
-            @Override
-            public int read(final char[] buf, final int off, final int len) throws IOException {
-                final int count = super.read(buf, off, len);
-                if (count == -1) {
-                    throw new IOException("Unexpected read beyond the first record");
-                }
-                return count;
-            }
-        };
-        try (CSVParser parser = CSVFormat.DEFAULT.builder().setMaxRows(1).get().parse(source)) {
+        final Reader source = newFailingReader("a,\"b,c\",d\n", new IOException("Unexpected read beyond the first record"));
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setMaxRows(1).get();
+        try (CSVParser parser = CSVParser.builder().setReader(source).setFormat(format).setRecordNumber(7).get()) {
             final Iterator<CSVRecord> records = parser.iterator();
-            assertValuesEquals(new String[] { "a", "b,c", "d" }, records.next());
+            final CSVRecord record = records.next();
+            assertValuesEquals(new String[] { "a", "b,c", "d" }, record);
+            assertEquals(7, record.getRecordNumber());
             assertFalse(records.hasNext());
+            assertThrows(NoSuchElementException.class, records::next);
         }
     }
 

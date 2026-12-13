@@ -145,24 +145,25 @@ final class ExtendedBufferedReader extends UnsynchronizedReader {
      * @throws CharacterCodingException If a character cannot be encoded.
      */
     void consume(final int count) throws CharacterCodingException {
-        if (count > 0) {
-            if (encoder != null || utf8 && !isAscii(next, next + count)) {
-                final int end = next + count;
-                while (next < end) {
-                    final char current = buffer[next++];
-                    bytesRead += getEncodedCharLength(current);
-                    lastChar = current;
-                    position++;
-                }
-            } else {
-                if (utf8) {
-                    bytesRead += count;
-                }
-                next += count;
-                position += count;
-                lastChar = buffer[next - 1];
-            }
+        if (count <= 0) {
+            return;
         }
+        final int end = next + count;
+        if (encoder != null || utf8 && !isAscii(next, end)) {
+            while (next < end) {
+                final char current = buffer[next++];
+                bytesRead += getEncodedCharLength(current);
+                lastChar = current;
+                position++;
+            }
+            return;
+        }
+        if (utf8) {
+            bytesRead += count;
+        }
+        next = end;
+        position += count;
+        lastChar = buffer[end - 1];
     }
 
     /**
