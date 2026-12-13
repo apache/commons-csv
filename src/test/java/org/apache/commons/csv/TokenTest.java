@@ -44,7 +44,7 @@ class TokenTest {
         token.reset();
         token.type = type;
         assertTrue(token.toString().contains(type.name()));
-        token.content.setLength(1000);
+        token.buffer.setLength(1000);
         assertTrue(token.toString().contains(type.name()));
     }
 }

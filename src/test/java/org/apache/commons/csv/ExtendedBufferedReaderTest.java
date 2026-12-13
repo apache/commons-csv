@@ -23,11 +23,20 @@ import static org.apache.commons.csv.Constants.UNDEFINED;
 import static org.apache.commons.io.IOUtils.EOF;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.io.StringReader;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 
+import org.apache.commons.io.IOUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -45,6 +54,108 @@ class ExtendedBufferedReaderTest {
     }
 
     @Test
+    void testClosedReaderDiscardsBufferedData() throws IOException {
+        final ExtendedBufferedReader reader = createBufferedReader("ab");
+        try (ExtendedBufferedReader input = reader) {
+            assertEquals('a', input.read());
+            assertTrue(input.ready());
+        }
+        assertTrue(reader.isClosed());
+        assertThrows(IOException.class, reader::read);
+        assertThrows(IOException.class, reader::peek);
+        assertThrows(IOException.class, reader::ready);
+        assertThrows(IOException.class, () -> reader.mark(1));
+        assertThrows(IOException.class, reader::reset);
+    }
+
+    @Test
+    void testConsumeBeyondLatin1Range() throws IOException {
+        try (ExtendedBufferedReader reader = new ExtendedBufferedReader(new StringReader("aÿé\u0100x"), StandardCharsets.ISO_8859_1, true)) {
+            assertEquals('a', reader.read());
+            reader.consume(2);
+            assertEquals(3, reader.getBytesRead());
+            assertThrows(CharacterCodingException.class, () -> reader.consume(1));
+            assertEquals(3, reader.getBytesRead());
+            assertEquals(3, reader.getPosition());
+            assertEquals('é', reader.getLastChar());
+        }
+    }
+
+    @Test
+    void testConsumeDelimiterAcrossRefills() throws IOException {
+        final char[] delimiter = "aé😀".toCharArray();
+        try (ExtendedBufferedReader reader = new ExtendedBufferedReader(new ChunkedReader("aé😀aé"), StandardCharsets.UTF_8, true)) {
+            assertEquals('a', reader.read());
+            reader.mark(6);
+            assertFalse(reader.consumeDelimiter("aéX".toCharArray(), 1));
+            assertEquals(1, reader.getPosition());
+            assertEquals(1, reader.getBytesRead());
+            assertTrue(reader.consumeDelimiter(delimiter, 1));
+            assertEquals(4, reader.getPosition());
+            assertEquals(7, reader.getBytesRead());
+            assertFalse(reader.consumeDelimiter(delimiter, 0));
+            assertEquals('a', reader.peek());
+            reader.reset();
+            assertEquals('a', reader.getLastChar());
+            assertTrue(reader.consumeDelimiter(delimiter, 1));
+            assertEquals(7, reader.getBytesRead());
+        }
+    }
+
+    @Test
+    void testConsumeDelimiterEncodingFailureDoesNotAdvanceReader() throws IOException {
+        try (ExtendedBufferedReader reader = new ExtendedBufferedReader(new StringReader("aaé"), StandardCharsets.US_ASCII, true)) {
+            assertThrows(CharacterCodingException.class, () -> reader.consumeDelimiter("aaé".toCharArray(), 0));
+            assertEquals(0, reader.getPosition());
+            assertEquals(0, reader.getBytesRead());
+            assertEquals(UNDEFINED, reader.getLastChar());
+            assertEquals('a', reader.read());
+            assertEquals('a', reader.read());
+            assertEquals(2, reader.getBytesRead());
+            assertThrows(CharacterCodingException.class, reader::peek);
+        }
+    }
+
+    @Test
+    void testConsumeSingleDelimiter() throws IOException {
+        try (ExtendedBufferedReader reader = new ExtendedBufferedReader(new StringReader("é,"), StandardCharsets.UTF_8, true)) {
+            assertFalse(reader.consumeDelimiter(','));
+            assertTrue(reader.consumeDelimiter('é'));
+            assertEquals(2, reader.getBytesRead());
+            assertEquals(1, reader.getPosition());
+            assertEquals('é', reader.getLastChar());
+            assertTrue(reader.consumeDelimiter(','));
+            assertFalse(reader.consumeDelimiter(','));
+            assertEquals(3, reader.getBytesRead());
+        }
+        try (ExtendedBufferedReader reader = new ExtendedBufferedReader(new StringReader("é"), StandardCharsets.US_ASCII, true)) {
+            assertFalse(reader.consumeDelimiter(','));
+            assertThrows(CharacterCodingException.class, () -> reader.consumeDelimiter('é'));
+            assertEquals(0, reader.getBytesRead());
+            assertEquals(0, reader.getPosition());
+            assertThrows(CharacterCodingException.class, reader::read);
+        }
+    }
+
+    @Test
+    void testConsumeUtf16AcrossSurrogates() throws IOException {
+        final String text = "aé\uD7FF😀\uE000";
+        for (final Charset charset : new Charset[] { StandardCharsets.UTF_16, StandardCharsets.UTF_16BE, StandardCharsets.UTF_16LE }) {
+            try (ExtendedBufferedReader reader = new ExtendedBufferedReader(new StringReader(text), charset, true)) {
+                assertEquals('a', reader.read());
+                reader.consume(2);
+                assertEquals(6, reader.getBytesRead());
+                reader.consume(1);
+                assertEquals(6, reader.getBytesRead());
+                reader.consume(2);
+                assertEquals(12, reader.getBytesRead());
+                assertEquals(text.length(), reader.getPosition());
+                assertEquals('\uE000', reader.getLastChar());
+            }
+        }
+    }
+
+    @Test
     void testEmptyInput() throws Exception {
         try (ExtendedBufferedReader br = createBufferedReader("")) {
             assertEquals(0, br.getLineNumber());
@@ -57,6 +168,122 @@ class ExtendedBufferedReaderTest {
             assertEquals(0, br.getLineNumber());
             assertEquals(0, br.read(new char[10], 0, 0));
             assertEquals(0, br.getLineNumber());
+        }
+    }
+
+    @Test
+    void testEofPreservesPositionsAndLineNumber() throws IOException {
+        try (ExtendedBufferedReader reader = new ExtendedBufferedReader(new StringReader("a\r\né"), StandardCharsets.UTF_8, true)) {
+            final char[] chars = new char[4];
+            assertEquals(chars.length, reader.read(chars));
+            for (int i = 0; i < 2; i++) {
+                assertEquals(EOF, reader.read(chars));
+                assertEquals(4, reader.getPosition());
+                assertEquals(2, reader.getLineNumber());
+                assertEquals(EOF, reader.read());
+                assertEquals(4, reader.getPosition());
+                assertEquals(2, reader.getLineNumber());
+                assertEquals(5, reader.getBytesRead());
+            }
+        }
+    }
+
+    @Test
+    void testExpiredMark() throws IOException {
+        try (ExtendedBufferedReader reader = new ExtendedBufferedReader(new ChunkedReader("abc"))) {
+            assertTrue(reader.markSupported());
+            assertThrows(IllegalArgumentException.class, () -> reader.mark(-1));
+            assertThrows(IOException.class, reader::reset);
+            reader.mark(1);
+            assertEquals('a', reader.read());
+            assertFalse(reader.ready());
+            assertEquals('b', reader.read());
+            assertThrows(IOException.class, reader::reset);
+        }
+    }
+
+    @Test
+    void testInterruptedBulkReadPreservesBufferedCharacters() throws IOException {
+        final StringReader source = new StringReader("aé\r\nb") {
+            private int calls;
+
+            @Override
+            public int read(final char[] buf, final int offset, final int length) throws IOException {
+                if (++calls == 2) {
+                    throw new InterruptedIOException();
+                }
+                return super.read(buf, offset, Math.min(3, length));
+            }
+        };
+        try (ExtendedBufferedReader reader = new ExtendedBufferedReader(source, StandardCharsets.UTF_8, true)) {
+            assertEquals('a', reader.read());
+            final char[] chars = new char[4];
+            assertThrows(InterruptedIOException.class, () -> reader.read(chars));
+            assertEquals(1, reader.getPosition());
+            assertEquals(1, reader.getBytesRead());
+            assertEquals('é', reader.peek());
+            assertEquals(chars.length, reader.read(chars));
+            assertArrayEquals("é\r\nb".toCharArray(), chars);
+            assertEquals(5, reader.getPosition());
+            assertEquals(6, reader.getBytesRead());
+            assertEquals(2, reader.getLineNumber());
+        }
+    }
+
+    @Test
+    void testLookaheadLargerThanBuffer() throws IOException {
+        final String text = StringUtils.repeat('a', IOUtils.DEFAULT_BUFFER_SIZE + 1) + "b";
+        final char[] chars = new char[text.length()];
+        try (ExtendedBufferedReader reader = createBufferedReader(text)) {
+            assertEquals(chars.length, reader.peek(chars));
+            assertArrayEquals(text.toCharArray(), chars);
+            assertEquals(0, reader.getPosition());
+            assertEquals(chars.length, reader.read(chars));
+            assertArrayEquals(text.toCharArray(), chars);
+            assertEquals(EOF, reader.read());
+        }
+    }
+
+    @Test
+    void testMarkAndResetAcrossRefills() throws IOException {
+        try (ExtendedBufferedReader reader = new ExtendedBufferedReader(new ChunkedReader("a\r\né😀"), StandardCharsets.UTF_8, true)) {
+            assertEquals('a', reader.read());
+            reader.mark(5);
+            assertEquals(5, reader.read(new char[5]));
+            assertEquals(9, reader.getBytesRead());
+            assertEquals(2, reader.getLineNumber());
+            reader.reset();
+            assertEquals('a', reader.getLastChar());
+            assertEquals(1, reader.getBytesRead());
+            assertEquals(1, reader.getPosition());
+            assertEquals(1, reader.getLineNumber());
+            assertEquals('\r', reader.read());
+            assertEquals('\n', reader.peek());
+            assertEquals(2, reader.getBytesRead());
+        }
+    }
+
+    @Test
+    void testPeekAcrossRefillsPreservesMark() throws IOException {
+        try (ExtendedBufferedReader reader = new ExtendedBufferedReader(new ChunkedReader("aé\nxyz"), StandardCharsets.UTF_8, true)) {
+            assertEquals('a', reader.read());
+            reader.mark(6);
+            assertEquals('é', reader.read());
+            assertEquals('\n', reader.read());
+            final char[] ahead = new char[3];
+            assertEquals(3, reader.peek(ahead));
+            assertArrayEquals("xyz".toCharArray(), ahead);
+            assertEquals(3, reader.getPosition());
+            assertEquals(4, reader.getBytesRead());
+            reader.reset();
+            assertEquals(1, reader.getPosition());
+            assertEquals(1, reader.getBytesRead());
+            assertEquals('a', reader.getLastChar());
+            assertEquals('é', reader.read());
+            final char[] rest = new char[4];
+            assertEquals(4, reader.read(rest));
+            assertArrayEquals("\nxyz".toCharArray(), rest);
+            assertEquals(7, reader.getBytesRead());
         }
     }
 
@@ -144,6 +371,23 @@ class ExtendedBufferedReaderTest {
     }
 
     @Test
+    void testReadingRepeatedCharactersWithByteTracking() throws IOException {
+        final String text = "éÿé\u0000ÿé";
+        for (final Charset charset : new Charset[] { StandardCharsets.ISO_8859_1, StandardCharsets.UTF_16, StandardCharsets.UTF_16LE }) {
+            try (ExtendedBufferedReader reader = new ExtendedBufferedReader(new StringReader(text), charset, true)) {
+                final int width = charset == StandardCharsets.ISO_8859_1 ? 1 : 2;
+                assertEquals('é', reader.peek());
+                assertEquals('é', reader.read());
+                assertEquals(width, reader.getBytesRead());
+                reader.consume(2);
+                assertEquals(3 * width, reader.getBytesRead());
+                assertEquals(3, reader.read(new char[3]));
+                assertEquals(text.length() * width, reader.getBytesRead());
+            }
+        }
+    }
+
+    @Test
     void testReadingSupplementaryCharacterTracksBytes() throws Exception {
         final String input = "😀";
         final char[] buffer = new char[input.length()];
@@ -153,6 +397,30 @@ class ExtendedBufferedReaderTest {
             assertEquals(input.getBytes(StandardCharsets.UTF_8).length, reader.getBytesRead());
             assertEquals(input.length(), reader.getPosition());
             assertEquals(input.charAt(input.length() - 1), reader.getLastChar());
+        }
+    }
+
+    @Test
+    void testReadingUtf8ByteLengths() throws IOException {
+        final String text = "\u0000\u007f\u0080\u07ff\u0800\ud7ff\ue000\uffff😀";
+        try (ExtendedBufferedReader reader = new ExtendedBufferedReader(new ChunkedReader(text), StandardCharsets.UTF_8, true)) {
+            for (int i = 0; i < text.length(); i++) {
+                final long before = reader.getBytesRead();
+                assertEquals(text.charAt(i), reader.peek());
+                assertEquals(before, reader.getBytesRead());
+                assertEquals(text.charAt(i), reader.read());
+                if (!Character.isHighSurrogate(text.charAt(i))) {
+                    assertEquals(text.substring(0, i + 1).getBytes(StandardCharsets.UTF_8).length, reader.getBytesRead());
+                } else {
+                    assertEquals(before, reader.getBytesRead());
+                }
+            }
+            assertEquals(EOF, reader.read());
+            assertEquals(text.getBytes(StandardCharsets.UTF_8).length, reader.getBytesRead());
+        }
+        try (ExtendedBufferedReader reader = new ExtendedBufferedReader(new StringReader("\udc00"), StandardCharsets.UTF_8, true)) {
+            assertThrows(CharacterCodingException.class, reader::peek);
+            assertThrows(CharacterCodingException.class, reader::read);
         }
     }
 

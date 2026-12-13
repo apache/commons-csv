@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -67,8 +68,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.input.BOMInputStream;
 import org.apache.commons.io.input.BrokenInputStream;
+import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
@@ -136,6 +139,26 @@ class CSVParserTest {
             .setHeader("A", "B")
             .get();
     // @formatter:on
+
+    /**
+     * Creates a reader that fails when the parser requests more data after the supplied input.
+     *
+     * @param input The characters available before the failure.
+     * @param failure The exception to throw instead of returning EOF.
+     * @return A reader for the input.
+     */
+    private static Reader newFailingReader(final String input, final IOException failure) {
+        return new StringReader(input) {
+            @Override
+            public int read(final char[] buf, final int off, final int len) throws IOException {
+                final int count = super.read(buf, off, len);
+                if (count == -1) {
+                    throw failure;
+                }
+                return count;
+            }
+        };
+    }
 
     @SuppressWarnings("resource") // caller releases
     private BOMInputStream createBOMInputStream(final String resource) throws IOException {
@@ -282,6 +305,230 @@ class CSVParserTest {
                         .setFormat(EXCEL_WITH_HEADER)
                         .get()) {
             parser.forEach(record -> assertNotNull(record.get("Date")));
+        }
+    }
+
+    @Test
+    void testBufferedEscapeAfterLongPrefix() throws IOException {
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setEscape('!').get();
+        final String prefix = StringUtils.repeat('é', 1_024);
+        final String rows = "head\n" + prefix + "!,x,y\nz,\"" + prefix + "!\"q\",!,\r\n";
+        try (CSVParser parser = CSVParser.builder().setFormat(format).setCharSequence(rows + "last").setCharset(UTF_8).setTrackBytes(true).get()) {
+            assertValuesEquals(new String[] { "head" }, parser.nextRecord());
+            assertValuesEquals(new String[] { prefix + ",x", "y" }, parser.nextRecord());
+            assertValuesEquals(new String[] { "z", prefix + "\"q", "," }, parser.nextRecord());
+            final CSVRecord last = parser.nextRecord();
+            assertValuesEquals(new String[] { "last" }, last);
+            assertEquals(rows.length(), last.getCharacterPosition());
+            assertEquals(rows.getBytes(UTF_8).length, last.getBytePosition());
+            assertNull(parser.nextRecord());
+        }
+    }
+
+    @Test
+    void testBufferedLeadingWhitespaceEscape() throws IOException {
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setIgnoreSurroundingSpaces(true).setEscape(' ').get();
+        try (CSVParser parser = CSVParser.parse("head\nx,  y,z\n  abc,def\n", format)) {
+            assertValuesEquals(new String[] { "head" }, parser.nextRecord());
+            assertValuesEquals(new String[] { "x", "y", "z" }, parser.nextRecord());
+            assertValuesEquals(new String[] { "abc", "def" }, parser.nextRecord());
+            assertNull(parser.nextRecord());
+        }
+    }
+
+    @Test
+    void testBufferedPrefixBeforeEscapesOrSurroundingSpaces() throws IOException {
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setIgnoreSurroundingSpaces(true).setEscape('!').setNullString("N").get();
+        final String row = "a,N,\"b,c\",d\r\n";
+        final String input = "first\n" + row + "a,b,c!,d,e\nx,y,\u2003\" a,b \"  , z\u2003\r\n" + row;
+        try (CSVParser parser = CSVParser.builder().setFormat(format).setCharSequence(input).setCharset(UTF_8).setTrackBytes(true).get()) {
+            assertValuesEquals(new String[] { "first" }, parser.nextRecord());
+            assertValuesEquals(new String[] { "a", null, "b,c", "d" }, parser.nextRecord());
+            assertValuesEquals(new String[] { "a", "b", "c,d", "e" }, parser.nextRecord());
+            assertValuesEquals(new String[] { "x", "y", " a,b ", "z" }, parser.nextRecord());
+            final CSVRecord last = parser.nextRecord();
+            assertValuesEquals(new String[] { "a", null, "b,c", "d" }, last);
+            assertEquals(input.length() - row.length(), last.getCharacterPosition());
+            assertEquals(input.getBytes(UTF_8).length - row.getBytes(UTF_8).length, last.getBytePosition());
+            assertNull(parser.nextRecord());
+        }
+    }
+
+    @Test
+    void testBufferedRecordConvertsValuesBeforeAndAfterSplitField() throws IOException {
+        final String longField = StringUtils.repeat('x', IOUtils.DEFAULT_BUFFER_SIZE);
+        final String input = "first\n NULL ,\" NULL \",  a ,\" " + longField + " \", NULL , b \r\n\" NULL \", c , NULL \n";
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setTrim(true).setNullString("NULL").get();
+        try (CSVParser parser = CSVParser.parse(input, format)) {
+            assertValuesEquals(new String[] { "first" }, parser.nextRecord());
+            assertValuesEquals(new String[] { null, null, "a", longField, null, "b" }, parser.nextRecord());
+            assertValuesEquals(new String[] { null, "c", null }, parser.nextRecord());
+            assertNull(parser.nextRecord());
+        }
+    }
+
+    @Test
+    void testBufferedRecordEndingInDelimiterAtEof() throws IOException {
+        try (CSVParser parser = CSVParser.parse("first\nleft,\"a,b\",,", CSVFormat.DEFAULT)) {
+            assertValuesEquals(new String[] { "first" }, parser.nextRecord());
+            assertValuesEquals(new String[] { "left", "a,b", "", "" }, parser.nextRecord());
+            assertNull(parser.nextRecord());
+        }
+    }
+
+    @Test
+    void testBufferedRecordFollowedBySplitQuotedField() throws IOException {
+        final String text = StringUtils.repeat('x', 2 * IOUtils.DEFAULT_BUFFER_SIZE) + "é";
+        final String input = "first\none,two\nleft,\"" + text + "\"\"end\",right\nlast,row\n";
+        try (CSVParser parser = CSVParser.builder().setCharSequence(input).setCharset(UTF_8).setTrackBytes(true).get()) {
+            assertValuesEquals(new String[] { "first" }, parser.nextRecord());
+            assertValuesEquals(new String[] { "one", "two" }, parser.nextRecord());
+            assertValuesEquals(new String[] { "left", text + "\"end", "right" }, parser.nextRecord());
+            final CSVRecord last = parser.nextRecord();
+            assertValuesEquals(new String[] { "last", "row" }, last);
+            assertEquals(input.indexOf("last"), last.getCharacterPosition());
+            assertEquals(last.getCharacterPosition() + 1, last.getBytePosition());
+            assertEquals(4, parser.getCurrentLineNumber());
+            assertNull(parser.nextRecord());
+        }
+    }
+
+    @Test
+    void testBufferedRecordGrowsBeforeEscapedField() throws IOException {
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setEscape('!').get();
+        final String prefix = StringUtils.repeat("\"x,y\",", 33);
+        final String input = "head\n" + prefix + "a!,b,last\n" + prefix + "c,d\n";
+        final String[] expected = new String[35];
+        Arrays.fill(expected, 0, 33, "x,y");
+        try (CSVParser parser = CSVParser.parse(input, format)) {
+            assertValuesEquals(new String[] { "head" }, parser.nextRecord());
+            expected[33] = "a,b";
+            expected[34] = "last";
+            assertValuesEquals(expected, parser.nextRecord());
+            expected[33] = "c";
+            expected[34] = "d";
+            assertValuesEquals(expected, parser.nextRecord());
+            assertNull(parser.nextRecord());
+        }
+    }
+
+    @Test
+    void testBufferedRecordSingleCharacterFields() throws IOException {
+        final String input = "first\n\u0000,\"\t\",\f,\",\",\"7\",\u007f,\u0080,é,九\r\n1,2,3\n";
+        try (CSVParser parser = CSVParser.parse(input, CSVFormat.DEFAULT)) {
+            assertValuesEquals(new String[] { "first" }, parser.nextRecord());
+            assertValuesEquals(new String[] { "\u0000", "\t", "\f", ",", "7", "\u007f", "\u0080", "é", "九" }, parser.nextRecord());
+            assertValuesEquals(new String[] { "1", "2", "3" }, parser.nextRecord());
+            assertNull(parser.nextRecord());
+        }
+    }
+
+    @Test
+    void testBufferedRecordValueConversions() throws IOException {
+        final String input = "first\n a ,NULL,,\"\",\n";
+        try (CSVParser parser = CSVParser.parse(input, CSVFormat.DEFAULT.builder().setTrim(true).get())) {
+            assertValuesEquals(new String[] { "a", "NULL", "", "", "" }, parser.getRecords().get(1));
+        }
+        try (CSVParser parser = CSVParser.parse(input, CSVFormat.DEFAULT.builder().setNullString("NULL").get())) {
+            assertValuesEquals(new String[] { " a ", null, "", "", "" }, parser.getRecords().get(1));
+        }
+        try (CSVParser parser = CSVParser.parse(input, CSVFormat.DEFAULT.builder().setQuoteMode(QuoteMode.ALL_NON_NULL).get())) {
+            assertValuesEquals(new String[] { " a ", "NULL", null, "", null }, parser.getRecords().get(1));
+        }
+        try (CSVParser parser = CSVParser.parse(input, CSVFormat.DEFAULT.builder().setTrailingDelimiter(true).get())) {
+            assertValuesEquals(new String[] { " a ", "NULL", "", "" }, parser.getRecords().get(1));
+        }
+    }
+
+    @Test
+    void testBufferedRecordWithMultilineLastField() throws IOException {
+        final String wide = StringUtils.repeat("é,", 255) + "\"one\r\ntwo\"\r\n";
+        final String input = "first\n" + wide + "next,row\n";
+        try (CSVParser parser = CSVParser.builder().setCharSequence(input).setCharset(UTF_8).setTrackBytes(true).get()) {
+            assertValuesEquals(new String[] { "first" }, parser.nextRecord());
+            final CSVRecord record = parser.nextRecord();
+            assertEquals(256, record.size());
+            for (int i = 0; i < 255; i++) {
+                assertEquals("é", record.get(i));
+            }
+            assertEquals("one\r\ntwo", record.get(255));
+            assertEquals(3, parser.getCurrentLineNumber());
+            final CSVRecord next = parser.nextRecord();
+            assertValuesEquals(new String[] { "next", "row" }, next);
+            assertEquals(input.indexOf("next"), next.getCharacterPosition());
+            assertEquals(("first\n" + wide).getBytes(UTF_8).length, next.getBytePosition());
+            assertNull(parser.nextRecord());
+        }
+    }
+
+    @Test
+    void testBufferedRecordWithSplitFieldAndTrailerComments() throws IOException {
+        final String text = StringUtils.repeat('x', IOUtils.DEFAULT_BUFFER_SIZE);
+        final String input = "first\r\nleft,\"" + text + "\"\r\n# trailer\r\n# end";
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setCommentMarker('#').get();
+        try (CSVParser parser = CSVParser.parse(input, format)) {
+            assertValuesEquals(new String[] { "first" }, parser.nextRecord());
+            assertValuesEquals(new String[] { "left", text }, parser.nextRecord());
+            assertNull(parser.getTrailerComment());
+            assertNull(parser.nextRecord());
+            assertEquals("trailer\nend", parser.getTrailerComment());
+            assertEquals(2, parser.getRecordNumber());
+        }
+    }
+
+    @Test
+    void testBufferedRecordsWithChangingWidths() throws IOException {
+        final String first = "first\n";
+        final String wide = StringUtils.repeat("x,", 64) + "\"a,b\",😀,,\"\",é,\r\n";
+        final String input = first + wide + "short\n# comment\nlast,row\n";
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setCommentMarker('#').get();
+        final List<CSVRecord> records;
+        try (CSVParser parser = CSVParser.builder().setFormat(format).setCharSequence(input).setCharset(UTF_8).setTrackBytes(true).get()) {
+            records = parser.getRecords();
+            assertEquals(5, parser.getCurrentLineNumber());
+        }
+        assertEquals(4, records.size());
+        final String[] expected = new String[70];
+        Arrays.fill(expected, 0, 64, "x");
+        System.arraycopy(new String[] { "a,b", "😀", "", "", "é", "" }, 0, expected, 64, 6);
+        assertValuesEquals(expected, records.get(1));
+        final CSVRecord shortRow = records.get(2);
+        assertValuesEquals(new String[] { "short" }, shortRow);
+        assertEquals(3, shortRow.getRecordNumber());
+        assertEquals(first.length() + wide.length(), shortRow.getCharacterPosition());
+        assertEquals((first + wide).getBytes(UTF_8).length, shortRow.getBytePosition());
+        assertEquals("comment", records.get(3).getComment());
+        assertValuesEquals(new String[] { "last", "row" }, records.get(3));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 })
+    void testBufferedTokensAfterEscapesAcrossRefills(final int offset) throws IOException {
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setEscape('!').setIgnoreSurroundingSpaces(true).setNullString(",").get();
+        final String first = StringUtils.repeat('x', IOUtils.DEFAULT_BUFFER_SIZE - offset - 1) + "\n";
+        final String second = "!,,\"a!\"b\", \u2003x\t ,\" y \",\",\"\r\n";
+        try (CSVParser parser = CSVParser.builder().setFormat(format).setCharSequence(first + second + "end").setCharset(UTF_8).setTrackBytes(true).get()) {
+            assertNotNull(parser.nextRecord());
+            // The escaped comma is literal. The quoted comma matches the null marker.
+            assertValuesEquals(new String[] { ",", "a\"b", "x", " y ", null }, parser.nextRecord());
+            final CSVRecord last = parser.nextRecord();
+            assertValuesEquals(new String[] { "end" }, last);
+            assertEquals(first.length() + second.length(), last.getCharacterPosition());
+            assertEquals((first + second).getBytes(UTF_8).length, last.getBytePosition());
+            assertNull(parser.nextRecord());
+        }
+    }
+
+    @Test
+    void testBuilderFormatResetDoesNotAffectExistingParsers() throws IOException {
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setDelimiter(';').setTrim(true).setNullString("NULL").get();
+        final CSVParser.Builder builder = CSVParser.builder().setFormat(format).setCharSequence(" a ; NULL ;b,c\n");
+        try (CSVParser first = builder.get();
+                CSVParser second = builder.get();
+                CSVParser reset = builder.setFormat(null).get()) {
+            assertValuesEquals(new String[] { " a ; NULL ;b", "c" }, reset.nextRecord());
+            assertValuesEquals(new String[] { "a", null, "b,c" }, first.nextRecord());
+            assertValuesEquals(new String[] { "a", null, "b,c" }, second.nextRecord());
         }
     }
 
@@ -777,6 +1024,50 @@ class CSVParserTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 })
+    void testGetBytePositionAcrossBufferBoundary(final int offset) throws IOException {
+        // Move the refill across the surrogate pair, separators, doubled quote, closing quote and CRLF.
+        final String prefix = StringUtils.repeat('x', IOUtils.DEFAULT_BUFFER_SIZE - offset);
+        final String first = prefix + "😀,\"a\"\"b\",\"é\"\r\n";
+        final String second = "€,\"a\r\nb\",end\n";
+        try (CSVParser parser = CSVParser.builder().setReader(new StringReader(first + second + "last,")).setCharset(UTF_8).setTrackBytes(true).get()) {
+            assertValuesEquals(new String[] { prefix + "😀", "a\"b", "é" }, parser.nextRecord());
+            assertEquals(CRLF, parser.getFirstEndOfLine());
+            assertEquals(1, parser.getCurrentLineNumber());
+            final CSVRecord row = parser.nextRecord();
+            assertValuesEquals(new String[] { "€", "a\r\nb", "end" }, row);
+            assertEquals(first.length(), row.getCharacterPosition());
+            assertEquals(first.getBytes(UTF_8).length, row.getBytePosition());
+            assertEquals(3, parser.getCurrentLineNumber());
+            final CSVRecord last = parser.nextRecord();
+            assertValuesEquals(new String[] { "last", "" }, last);
+            assertEquals((first + second).length(), last.getCharacterPosition());
+            assertEquals((first + second).getBytes(UTF_8).length, last.getBytePosition());
+            assertNull(parser.nextRecord());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "ISO-8859-1", "UTF-8", "UTF-16LE" })
+    void testGetBytePositionAfterEscapedDelimiterAcrossRefills(final Charset charset) throws IOException {
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setDelimiter("é|").setEscape('!').get();
+        final String first = "a!é!|bé|cé\r\n";
+        try (CSVParser parser = CSVParser.builder()
+                .setReader(new ChunkedReader(first + "dé|e"))
+                .setFormat(format)
+                .setCharset(charset)
+                .setTrackBytes(true)
+                .get()) {
+            assertValuesEquals(new String[] { "aé|b", "cé" }, parser.nextRecord());
+            final CSVRecord second = parser.nextRecord();
+            assertValuesEquals(new String[] { "d", "e" }, second);
+            assertEquals(first.length(), second.getCharacterPosition());
+            assertEquals(first.getBytes(charset).length, second.getBytePosition());
+            assertNull(parser.nextRecord());
+        }
+    }
+
     @Test
     void testGetBytePositionMultiCharacterDelimiter() throws IOException {
         final String code = "aa[|]bb\ncc[|]dd\n";
@@ -797,8 +1088,7 @@ class CSVParserTest {
 
     @Test
     void testGetBytePositionMultiCharacterDelimiterWithSupplementaryChar() throws IOException {
-        // Delimiter holds a 4-byte (surrogate pair) character; the delimiter tail is consumed through
-        // the char[] read path, where the surrogate halves must be paired with the correct neighbor.
+        // The delimiter tail contains a surrogate pair that must count as one four-byte UTF-8 character.
         final String code = "aa[😀]bb\ncc[😀]dd\n";
         final CSVFormat format = CSVFormat.DEFAULT.builder().setDelimiter("[😀]").get();
         try (CSVParser parser = CSVParser.builder()
@@ -1480,6 +1770,19 @@ class CSVParserTest {
     }
 
     @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void testIteratorIOExceptionAfterCompleteRecord(final boolean useHasNext) throws IOException {
+        final IOException failure = new IOException("Read failed in the second record");
+        try (CSVParser parser = CSVFormat.DEFAULT.parse(newFailingReader("a,b\nleft,\"unfinished", failure))) {
+            final Iterator<CSVRecord> records = parser.iterator();
+            assertValuesEquals(new String[] { "a", "b" }, records.next());
+            final UncheckedIOException exception = assertThrows(UncheckedIOException.class, useHasNext ? records::hasNext : records::next);
+            assertSame(failure, exception.getCause());
+            assertEquals(1, parser.getRecordNumber());
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(longs = { -1, 0, 1, 2, 3, 4, 5, Long.MAX_VALUE })
     void testIteratorMaxRows(final long maxRows) throws Exception {
         final Reader in = new StringReader("a,b,c\n1,2,3\nx,y,z");
@@ -1917,6 +2220,24 @@ class CSVParserTest {
         }
     }
 
+    @Test
+    void testPartialDelimiterEndingInNul() throws IOException {
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setDelimiter("xy\0").get();
+        try (CSVParser parser = format.parse(new ChunkedReader("Axy\0Bxy"))) {
+            assertValuesEquals(new String[] { "A", "Bxy" }, parser.nextRecord());
+            assertNull(parser.nextRecord());
+        }
+    }
+
+    @Test
+    void testPartialEscapedDelimiterEndingInNul() throws IOException {
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setDelimiter("xy\0").setEscape('!').get();
+        try (CSVParser parser = format.parse(new ChunkedReader("A!x!y!\0\nB!x!y!"))) {
+            assertValuesEquals(new String[] { "Axy\0" }, parser.nextRecord());
+            assertThrows(CSVException.class, parser::nextRecord);
+        }
+    }
+
     /**
      * A truncated escaped multi-character delimiter at EOF must stay literal data and not be completed from a stale
      * escape delimiter look-ahead.
@@ -2090,6 +2411,20 @@ class CSVParserTest {
                     assertValuesEquals(res[i], records.get(i));
                 }
             }
+        }
+    }
+
+    @Test
+    void testShortReadReturnsCompleteRecordImmediately() throws IOException {
+        final Reader source = newFailingReader("a,\"b,c\",d\n", new IOException("Unexpected read beyond the first record"));
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setMaxRows(1).get();
+        try (CSVParser parser = CSVParser.builder().setReader(source).setFormat(format).setRecordNumber(7).get()) {
+            final Iterator<CSVRecord> records = parser.iterator();
+            final CSVRecord record = records.next();
+            assertValuesEquals(new String[] { "a", "b,c", "d" }, record);
+            assertEquals(7, record.getRecordNumber());
+            assertFalse(records.hasNext());
+            assertThrows(NoSuchElementException.class, records::next);
         }
     }
 

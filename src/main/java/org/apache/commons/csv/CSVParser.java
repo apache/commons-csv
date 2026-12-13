@@ -19,6 +19,7 @@
 
 package org.apache.commons.csv;
 
+import static org.apache.commons.csv.Token.Type.COMMENT;
 import static org.apache.commons.csv.Token.Type.TOKEN;
 
 import java.io.Closeable;
@@ -55,7 +56,6 @@ import org.apache.commons.io.build.AbstractOrigin.PathOrigin;
 import org.apache.commons.io.build.AbstractOrigin.URIOrigin;
 import org.apache.commons.io.build.AbstractStreamBuilder;
 import org.apache.commons.io.function.IOSupplier;
-import org.apache.commons.io.function.Uncheck;
 
 /**
  * Parses CSV files according to the specified format.
@@ -265,21 +265,24 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
         private long recordCount;
 
         /**
-         * Gets the next record or null at the end of stream or max rows read.
+         * Gets the next record if the row limit allows it.
          *
-         * @throws IOException  on parse error or input read-failure
-         * @throws CSVException on invalid input.
-         * @return The next record, or {@code null} if the end of the stream has been reached.
+         * @return The next record, or {@code null} at the end of the stream or the row limit.
+         * @throws UncheckedIOException If reading or parsing fails.
          */
         private CSVRecord getNextRecord() {
-            CSVRecord record = null;
-            if (format.useRow(recordCount + 1)) {
-                record = Uncheck.get(CSVParser.this::nextRecord);
+            if (!format.useRow(recordCount + 1)) {
+                return null;
+            }
+            try {
+                final CSVRecord record = nextRecord();
                 if (record != null) {
                     recordCount++;
                 }
+                return record;
+            } catch (final IOException e) {
+                throw new UncheckedIOException(e);
             }
-            return record;
         }
 
         @Override
@@ -546,7 +549,13 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
 
     private final CSVRecordIterator csvRecordIterator;
 
-    /** A record buffer for getRecord(). Grows as necessary and is reused. */
+    /** Whether record conversion can proceed without knowing which fields were quoted. */
+    private final boolean scanRecords;
+
+    /** Whether the raw fields from a buffer scan need trimming or null conversion. */
+    private final boolean needsValueConversion;
+
+    /** Reusable values for records that need token parsing, including any fields already read from the buffer. */
     private final List<String> recordList = new ArrayList<>();
 
     /**
@@ -576,11 +585,14 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
      */
     @SuppressWarnings("resource") // Lexer manages ExtendedBufferedReader.
     private CSVParser(final Builder builder) throws IOException {
-        this.format = (builder.format != null ? builder.format : CSVFormat.DEFAULT).copy();
+        // Builder.setFormat already copied the immutable format.
+        this.format = builder.format != null ? builder.format : CSVFormat.DEFAULT;
         final boolean readerOwned = builder.isReaderOwned();
         final Reader reader = builder.getReader();
         try {
             this.lexer = new Lexer(format, new ExtendedBufferedReader(reader, builder.getCharset(), builder.trackBytes));
+            scanRecords = !format.getTrailingDelimiter() && !isStrictQuoteMode();
+            needsValueConversion = format.getTrim() || format.getNullString() != null;
             this.csvRecordIterator = new CSVRecordIterator();
             this.headers = createHeaders();
             this.byteOffset = builder.byteOffset != -1 ? builder.byteOffset : builder.characterOffset;
@@ -661,7 +673,7 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
         if (lastRecord && input.isEmpty() && format.getTrailingDelimiter() && !reusableToken.isQuoted) {
             return;
         }
-        recordList.add(handleNull(input));
+        recordList.add(handleNull(input, reusableToken.isQuoted, reusableToken.isEscaped));
     }
 
     /**
@@ -673,6 +685,24 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
     @Override
     public void close() throws IOException {
         lexer.close();
+    }
+
+    /**
+     * Converts the raw fields from a complete record or the buffered prefix of an incomplete record.
+     * The lexer only scans fields that need no unescaping, and the parser excludes formats where quoting affects conversion.
+     *
+     * @param values The complete record, or {@code null} if the fields are in {@link #recordList}.
+     */
+    private void convertBufferedValues(final String[] values) {
+        if (values != null) {
+            for (int i = 0; i < values.length; i++) {
+                values[i] = handleNull(format.trim(values[i]), false, false);
+            }
+        } else {
+            for (int i = 0; i < recordList.size(); i++) {
+                recordList.set(i, handleNull(format.trim(recordList.get(i)), false, false));
+            }
+        }
     }
 
     private Map<String, Integer> createEmptyHeaderMap() {
@@ -882,14 +912,14 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
     }
 
     /**
-     * Handles whether the input is parsed as null
+     * Converts a null marker according to the format's quoting and escaping rules.
      *
-     * @param input
-     *           the cell data to further processed
-     * @return null if input is parsed as null, or input itself if the input isn't parsed as null
+     * @param input The field value after any trimming.
+     * @param isQuoted Whether the field was quoted.
+     * @param isEscaped Whether the lexer translated an escape sequence.
+     * @return {@code null} for a null marker, or the input otherwise.
      */
-    private String handleNull(final String input) {
-        final boolean isQuoted = reusableToken.isQuoted;
+    private String handleNull(final String input, final boolean isQuoted, final boolean isEscaped) {
         final String nullString = format.getNullString();
         final boolean strictQuoteMode = isStrictQuoteMode();
         if (input.equals(nullString)) {
@@ -897,7 +927,7 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
             // string without escaping it (it may be quoted, but never escaped), so an escaped "\N" for nullString
             // "\N" can only have come from a field whose value really is "\N".
             // nullString = NULL(String), distinguish between "NULL" and NULL in ALL_NON_NULL or NON_NUMERIC quote mode
-            return reusableToken.isEscaped || strictQuoteMode && isQuoted ? input : null;
+            return isEscaped || strictQuoteMode && isQuoted ? input : null;
         }
         // don't set nullString, distinguish between "" and ,, (absent values) in All_NON_NULL or NON_NUMERIC quote mode
         return strictQuoteMode && nullString == null && input.isEmpty() && !isQuoted ? null : input;
@@ -956,8 +986,7 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
      * Returns the record iterator.
      *
      * <p>
-     * An {@link IOException} caught during the iteration is re-thrown as an
-     * {@link IllegalStateException}.
+     * An {@link IOException} caught during iteration is rethrown as an {@link UncheckedIOException}.
      * </p>
      * <p>
      * If the parser is closed, the iterator will not yield any more records.
@@ -982,16 +1011,36 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
     /**
      * Parses the next record from the current point in the stream.
      *
-     * @return The record as an array of values, or {@code null} if the end of the stream has been reached.
-     * @throws IOException  on parse error or input read-failure.
-     * @throws CSVException on invalid CSV input data.
+     * @return The next record, or {@code null} at the end of the stream.
+     * @throws IOException If reading fails.
+     * @throws CSVException If the input is invalid.
      */
     CSVRecord nextRecord() throws IOException {
-        CSVRecord result = null;
         recordList.clear();
-        StringBuilder sb = null;
         final long startCharPosition = lexer.getCharacterPosition() + characterOffset;
         final long startBytePosition = lexer.getBytesRead() + byteOffset;
+        if (scanRecords) {
+            final String[] values = lexer.readBufferedRecord(recordList);
+            if (needsValueConversion) {
+                convertBufferedValues(values);
+            }
+            if (values != null) {
+                return new CSVRecord(this, values, null, ++recordNumber, startCharPosition, startBytePosition);
+            }
+        }
+        return nextRecordFromTokens(startCharPosition, startBytePosition);
+    }
+
+    /**
+     * Parses a record one token at a time, keeping any fields already collected by the buffered record scan.
+     *
+     * @param startCharPosition Character position before the record scan.
+     * @param startBytePosition Byte position before the record scan.
+     * @return The next record, or {@code null} at the end of the stream.
+     * @throws IOException If reading or parsing fails.
+     */
+    private CSVRecord nextRecordFromTokens(final long startCharPosition, final long startBytePosition) throws IOException {
+        StringBuilder commentBuffer = null;
         do {
             reusableToken.reset();
             lexer.nextToken(reusableToken);
@@ -1005,31 +1054,29 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
             case EOF:
                 if (reusableToken.isReady) {
                     addRecordValue(true);
-                } else if (sb != null) {
-                    trailerComment = sb.toString();
+                } else if (commentBuffer != null) {
+                    trailerComment = commentBuffer.toString();
                 }
                 break;
             case INVALID:
                 throw new CSVException("(line %,d) invalid parse sequence", getCurrentLineNumber());
-            case COMMENT: // Ignored currently
-                if (sb == null) { // first comment for this record
-                    sb = new StringBuilder();
+            case COMMENT:
+                if (commentBuffer == null) {
+                    commentBuffer = new StringBuilder();
                 } else {
-                    sb.append(Constants.LF);
+                    commentBuffer.append(Constants.LF);
                 }
-                sb.append(reusableToken.content);
-                reusableToken.type = TOKEN; // Read another token
+                commentBuffer.append(reusableToken.content);
                 break;
             default:
                 throw new CSVException("Unexpected Token type: %s", reusableToken.type);
             }
-        } while (reusableToken.type == TOKEN);
-        if (!recordList.isEmpty()) {
-            recordNumber++;
-            result = new CSVRecord(this, recordList.toArray(Constants.EMPTY_STRING_ARRAY), Objects.toString(sb, null), recordNumber, startCharPosition,
-                    startBytePosition);
+        } while (reusableToken.type == TOKEN || reusableToken.type == COMMENT);
+        if (recordList.isEmpty()) {
+            return null;
         }
-        return result;
+        return new CSVRecord(this, recordList.toArray(Constants.EMPTY_STRING_ARRAY), Objects.toString(commentBuffer, null), ++recordNumber,
+                startCharPosition, startBytePosition);
     }
 
     /**

@@ -36,6 +36,8 @@ import java.util.Objects;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Stream;
 
+import org.apache.commons.io.function.Erase;
+import org.apache.commons.io.function.IOConsumer;
 import org.apache.commons.io.function.IOStream;
 
 /**
@@ -52,6 +54,13 @@ import org.apache.commons.io.function.IOStream;
  * or {@link #printRecord(Iterable)}.
  * Furthermore {@link #printRecords(Object...)}, {@link #printRecords(Iterable)} and {@link #printRecords(ResultSet)}
  * methods can be used to print several records at once.
+ * </p>
+ *
+ * <p>
+ * With a quote character set and {@link QuoteMode#MINIMAL} in effect, printing a complete record leaves an empty first field unquoted when another field
+ * follows. A single empty field is quoted to preserve the record when empty lines are ignored. Calling {@link #print(Object)} writes the field immediately
+ * and therefore quotes an empty first field even if more fields are added later. See {@link CSVFormat#printRecord(Appendable, Object...)} for details,
+ * including the handling of streamed values.
  * </p>
  *
  * <p>Example:</p>
@@ -77,13 +86,73 @@ import org.apache.commons.io.function.IOStream;
  */
 public final class CSVPrinter implements Flushable, Closeable {
 
+    /**
+     * Prints the fields supplied by an iterable, stream, or JDBC callback while the caller holds the printer lock.
+     *
+     * <p>
+     * Only an empty first field can be deferred. Keep it local to this operation so a failure before the first write cannot affect the next record.
+     * Ordered stream callbacks may run on another thread and must not reacquire the lock.
+     * </p>
+     */
+    private final class RecordPrinter implements IOConsumer<Object> {
+
+        /**
+         * Whether the first field needs quotes if the record ends here.
+         */
+        private volatile boolean emptyFirst;
+
+        /**
+         * Whether parallel workers must discard any remaining fields.
+         */
+        private boolean stopped;
+
+        @Override
+        public void accept(final Object value) throws IOException {
+            if (newRecord) {
+                emptyFirst = printRecordValue(value, emptyFirst);
+            } else {
+                format.printRecordValue(value, appendable, false);
+            }
+        }
+
+        /**
+         * Serializes a parallel worker's write with {@link #stop()} without reacquiring the printer lock.
+         *
+         * @param value The field to print.
+         * @throws IOException If an I/O error occurs.
+         */
+        private synchronized void acceptParallel(final Object value) throws IOException {
+            if (!stopped) {
+                accept(value);
+            }
+        }
+
+        /**
+         * Writes any pending quotes and terminates the record.
+         *
+         * @throws IOException If an I/O error occurs.
+         */
+        private void finish() throws IOException {
+            endOfRecord(emptyFirst);
+        }
+
+        /**
+         * Waits for a write in progress and prevents later writes. A parallel stream can report a failure while other workers are still running.
+         */
+        private synchronized void stop() {
+            stopped = true;
+        }
+    }
+
     /** The place that the values get written. */
     private final Appendable appendable;
 
     private final CSVFormat format;
 
-    /** True if we just began a new record. */
-    private boolean newRecord = true;
+    /**
+     * Whether the next field starts a record. A parallel stream can write the first field on a worker thread.
+     */
+    private volatile boolean newRecord = true;
 
     private long recordCount;
 
@@ -171,14 +240,18 @@ public final class CSVPrinter implements Flushable, Closeable {
     }
 
     /**
-     * Prints the record separator and increments the record count.
+     * Ends the current record while the caller holds the printer lock.
      *
-     * @throws IOException
-     *             If an I/O error occurs
+     * @param emptyFirst Whether the entire record is a deferred empty field.
+     * @throws IOException If an I/O error occurs.
      */
-    private void endOfRecord() throws IOException {
-        println();
-        recordCount++;
+    private void endOfRecord(final boolean emptyFirst) throws IOException {
+        if (emptyFirst) {
+            format.printQuotedEmpty(appendable);
+            newRecord = false;
+        }
+        format.println(appendable);
+        newRecord = true;
     }
 
     /**
@@ -215,7 +288,12 @@ public final class CSVPrinter implements Flushable, Closeable {
     }
 
     /**
-     * Prints the string as the next value on the line. The value will be escaped or encapsulated as needed.
+     * Prints the next value on the line immediately.
+     *
+     * <p>
+     * The value is escaped or encapsulated as needed. In minimal quote mode, an empty first field is quoted when quoting is enabled because it may be
+     * the only field. Use {@link #printRecord(Object...)} to supply the entire record.
+     * </p>
      *
      * @param value
      *            value to be output.
@@ -225,7 +303,8 @@ public final class CSVPrinter implements Flushable, Closeable {
     public void print(final Object value) throws IOException {
         lock.lock();
         try {
-            printRaw(value);
+            format.print(value, appendable, newRecord);
+            newRecord = false;
         } finally {
             lock.unlock();
         }
@@ -259,7 +338,7 @@ public final class CSVPrinter implements Flushable, Closeable {
                 return;
             }
             if (!newRecord) {
-                println();
+                endOfRecord(false);
             }
             appendable.append(format.getCommentMarker().charValue()); // Explicit unboxing is intentional
             appendable.append(SP);
@@ -313,9 +392,8 @@ public final class CSVPrinter implements Flushable, Closeable {
         lock.lock();
         try {
             try (IOStream<String> stream = IOStream.of(format.builder().setHeader(resultSet).get().getHeader())) {
-                stream.forEachOrdered(this::print);
+                printRecordValues(stream);
             }
-            println();
         } finally {
             lock.unlock();
         }
@@ -330,45 +408,39 @@ public final class CSVPrinter implements Flushable, Closeable {
     public void println() throws IOException {
         lock.lock();
         try {
-            format.println(appendable);
-            newRecord = true;
+            endOfRecord(false);
         } finally {
             lock.unlock();
         }
     }
 
     /**
-     * Prints the string as the next value on the line. The value will be escaped or encapsulated as needed.
-     *
-     * @param value
-     *            value to be output.
-     * @throws IOException
-     *             If an I/O error occurs
-     */
-    private void printRaw(final Object value) throws IOException {
-        format.print(value, appendable, newRecord);
-        newRecord = false;
-    }
-
-    /**
      * Prints the given values as a single record of delimiter-separated values followed by the record separator.
      *
      * <p>
-     * The values will be quoted if needed. Quotes and newLine characters will be escaped. This method adds the record
-     * separator to the output after printing the record, so there is no need to call {@link #println()}.
+     * Values are quoted and escaped as described by {@link CSVFormat#printRecord(Appendable, Object...)}. This method ends the record, so there is no need
+     * to call {@link #println()}.
      * </p>
      *
-     * @param values
-     *            values to output.
-     * @throws IOException
-     *             If an I/O error occurs
+     * @param values The values to output, or {@code null} for an empty iterable.
+     * @throws IOException If an I/O error occurs.
      */
-    @SuppressWarnings("resource")
     public void printRecord(final Iterable<?> values) throws IOException {
         lock.lock();
         try {
-            IOStream.of(values).forEachOrdered(this::print);
-            endOfRecord();
+            final RecordPrinter record = new RecordPrinter();
+            if (values != null) {
+                // Preserve bulk traversal. Polling an iterator can drain a flatMap and close its readers before the first field is printed.
+                values.spliterator().forEachRemaining(value -> {
+                    try {
+                        record.accept(value);
+                    } catch (final IOException e) {
+                        throw Erase.rethrow(e); // Propagate the original IOException through the Consumer.
+                    }
+                });
+            }
+            record.finish();
+            recordCount++;
         } finally {
             lock.unlock();
         }
@@ -378,39 +450,52 @@ public final class CSVPrinter implements Flushable, Closeable {
      * Prints the given values as a single record of delimiter-separated values followed by the record separator.
      *
      * <p>
-     * The values will be quoted if needed. Quotes and newLine characters will be escaped. This method adds the record
-     * separator to the output after printing the record, so there is no need to call {@link #println()}.
+     * Values are quoted and escaped as described by {@link CSVFormat#printRecord(Appendable, Object...)}. This method ends the record, so there is no need
+     * to call {@link #println()}.
      * </p>
      *
-     * @param values
-     *            values to output.
-     * @throws IOException
-     *             If an I/O error occurs
+     * @param values The values to output.
+     * @throws IOException If an I/O error occurs.
      */
     public void printRecord(final Object... values) throws IOException {
-        printRecord(Arrays.asList(values));
+        Objects.requireNonNull(values, "values");
+        lock.lock();
+        try {
+            boolean emptyFirst = false;
+            for (final Object value : values) {
+                emptyFirst = printRecordValue(value, emptyFirst);
+            }
+            endOfRecord(emptyFirst);
+            recordCount++;
+        } finally {
+            lock.unlock();
+        }
     }
 
     /**
      * Prints the given values as a single record of delimiter-separated values followed by the record separator.
      *
      * <p>
-     * The values will be quoted if needed. Quotes and newLine characters will be escaped. This method adds the record
-     * separator to the output after printing the record, so there is no need to call {@link #println()}.
+     * Values are quoted and escaped as described by {@link CSVFormat#printRecord(Appendable, Object...)}. This method ends the record, so there is no need
+     * to call {@link #println()}. The caller remains responsible for closing the stream.
      * </p>
      *
-     * @param stream
-     *            values to output.
-     * @throws IOException
-     *             If an I/O error occurs
+     * <p>
+     * If a parallel stream fails, this method waits for any field write in progress and prevents further writes from that stream before propagating the
+     * failure. The output may contain a partial record, which is not counted.
+     * </p>
+     *
+     * @param stream The values to output.
+     * @throws IOException If an I/O error occurs.
+     * @throws NullPointerException If the stream is {@code null}.
      * @since 1.10.0
      */
     @SuppressWarnings("resource") // caller closes.
     public void printRecord(final Stream<?> stream) throws IOException {
         lock.lock();
         try {
-            IOStream.adapt(stream).forEachOrdered(stream.isParallel() ? this::printRaw : this::print);
-            endOfRecord();
+            printRecordValues(IOStream.adapt(Objects.requireNonNull(stream, "stream")));
+            recordCount++;
         } finally {
             lock.unlock();
         }
@@ -548,17 +633,19 @@ public final class CSVPrinter implements Flushable, Closeable {
         while (format.useRow(rowCount + 1) && resultSet.next()) {
             lock.lock();
             try {
+                final RecordPrinter record = new RecordPrinter();
                 for (int i = 1; i <= columnCount; i++) {
                     final Object object = resultSet.getObject(i);
                     if (object instanceof Clob) {
-                        CloseableUtils.use(((Clob) object).getCharacterStream(), this::print);
+                        CloseableUtils.use(((Clob) object).getCharacterStream(), record);
                     } else if (object instanceof Blob) {
-                        CloseableUtils.use(((Blob) object).getBinaryStream(), this::print);
+                        CloseableUtils.use(((Blob) object).getBinaryStream(), record);
                     } else {
-                        print(object);
+                        record.accept(object);
                     }
                 }
-                endOfRecord();
+                record.finish();
+                recordCount++;
             } finally {
                 lock.unlock();
             }
@@ -636,5 +723,47 @@ public final class CSVPrinter implements Flushable, Closeable {
     @SuppressWarnings({ "resource" }) // Caller closes.
     public void printRecords(final Stream<?> values) throws IOException {
         printRecords(IOStream.adapt(values));
+    }
+
+    /**
+     * Prints a field while the caller holds the printer lock.
+     *
+     * <p>
+     * Leave the printer at the start of the record until the first field or its following delimiter has been written. If the first write fails, a retry
+     * must not inherit a pending empty field.
+     * </p>
+     *
+     * @param value The field to print.
+     * @param emptyFirst Whether the previous field was a deferred empty first field.
+     * @return Whether this field is a deferred empty first field.
+     * @throws IOException If an I/O error occurs.
+     */
+    private boolean printRecordValue(final Object value, final boolean emptyFirst) throws IOException {
+        final boolean first = newRecord;
+        final boolean deferred = format.printRecordValue(value, appendable, first && !emptyFirst);
+        if (first && !deferred) {
+            newRecord = false;
+        }
+        return deferred;
+    }
+
+    /**
+     * Writes one record in encounter order, leaving the caller to count it if appropriate.
+     *
+     * @param values The fields to print.
+     * @throws IOException If an I/O error occurs.
+     */
+    private void printRecordValues(final IOStream<?> values) throws IOException {
+        final RecordPrinter record = new RecordPrinter();
+        if (values.isParallel()) {
+            try {
+                values.forEachOrdered(record::acceptParallel);
+            } finally {
+                record.stop();
+            }
+        } else {
+            values.forEachOrdered(record);
+        }
+        record.finish();
     }
 }

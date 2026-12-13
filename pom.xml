@@ -343,6 +343,60 @@
   </reporting>
 
   <profiles>
+    <!-- Runs the parser benchmarks without the third-party CSV implementations. -->
+    <profile>
+      <id>benchmark-parser</id>
+      <dependencies>
+        <dependency>
+          <groupId>org.openjdk.jmh</groupId>
+          <artifactId>jmh-generator-annprocess</artifactId>
+          <version>${commons.jmh.version}</version>
+          <scope>test</scope>
+        </dependency>
+      </dependencies>
+      <properties>
+        <skipTests>true</skipTests>
+        <benchmark>CSVParserBenchmark</benchmark>
+      </properties>
+      <build>
+        <plugins>
+          <plugin>
+            <artifactId>maven-compiler-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>default-testCompile</id>
+                <configuration combine.self="override">
+                  <testIncludes>
+                    <testInclude>**/CSVParserBenchmark.java</testInclude>
+                  </testIncludes>
+                  <annotationProcessors>
+                    <annotationProcessor>org.openjdk.jmh.generators.BenchmarkProcessor</annotationProcessor>
+                  </annotationProcessors>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.codehaus.mojo</groupId>
+            <artifactId>exec-maven-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>benchmark-parser</id>
+                <phase>test</phase>
+                <goals>
+                  <goal>exec</goal>
+                </goals>
+                <configuration>
+                  <classpathScope>test</classpathScope>
+                  <executable>java</executable>
+                  <commandlineArgs>-classpath %classpath org.openjdk.jmh.Main -rf json -rff target/jmh-parser.json -foe true ${benchmark}</commandlineArgs>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
     <!-- Profile to build and run the benchmarks. Use 'mvn test -Pbenchmark', and add '-Dbenchmark=foo' to run only the foo benchmark -->
     <profile>
       <id>benchmark</id>

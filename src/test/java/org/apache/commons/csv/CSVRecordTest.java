@@ -40,6 +40,7 @@ import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -483,6 +484,18 @@ class CSVRecordTest {
         assertTrue(recordWithHeader.toString().contains("comment="));
         assertTrue(recordWithHeader.toString().contains("recordNumber="));
         assertTrue(recordWithHeader.toString().contains("values="));
+    }
+
+    @Test
+    void testValuesSurviveBufferReuseAndClose() throws IOException {
+        final String longValue = StringUtils.repeat('x', IOUtils.DEFAULT_BUFFER_SIZE * 2);
+        final List<CSVRecord> records;
+        try (CSVParser parser = CSVParser.parse("one,\"two,three\"\n" + longValue + "\nfour,five,six", CSVFormat.DEFAULT)) {
+            records = parser.getRecords();
+        }
+        assertArrayEquals(new String[] { "one", "two,three" }, records.get(0).values());
+        assertArrayEquals(new String[] { longValue }, records.get(1).values());
+        assertArrayEquals(new String[] { "four", "five", "six" }, records.get(2).values());
     }
 
     private void validateMap(final Map<String, String> map, final boolean allowsNulls) {

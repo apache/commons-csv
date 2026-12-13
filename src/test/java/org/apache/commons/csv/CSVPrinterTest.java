@@ -26,7 +26,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -61,8 +63,10 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Random;
 import java.util.Vector;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
+import org.apache.commons.csv.CleanupTestSupport.TestWriter;
 import org.apache.commons.io.FileUtils;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.function.IOBiConsumer;
@@ -749,6 +753,7 @@ class CSVPrinterTest {
         "|||, a|, a\\|",
         "xyxy, axy, a\\x\\y",
         "xyxy, ax, ax",
+        "'xy\0', axy, axy",
         "[|], a[, a[",
         "|||, a||z, a||z"
     })
@@ -1881,20 +1886,15 @@ class CSVPrinterTest {
     }
 
     /**
-     * Test to target the use of {@link IOUtils#copy(java.io.Reader, Appendable)} which directly buffers the value from the Reader to the Appendable.
+     * Tests {@link IOUtils#copy(Reader, Appendable)} with an output that is neither a {@link Writer} nor a {@link StringBuilder}.
      *
-     * <p>
-     * Requires the format to have no quote or escape character, value to be a {@link Reader Reader} and the output <em>MUST NOT</em> be a {@link Writer Writer}
-     * but some other Appendable.
-     * </p>
-     *
-     * @throws IOException Not expected to happen
+     * @throws IOException If printing fails.
      */
     @Test
     void testPrintReaderWithoutQuoteToAppendable() throws IOException {
-        final StringBuilder sb = new StringBuilder();
+        final StringBuffer sb = new StringBuffer();
         final String content = "testValue";
-        try (CSVPrinter printer = new CSVPrinter(sb, CSVFormat.DEFAULT.withQuote(null))) {
+        try (CSVPrinter printer = CSVFormat.DEFAULT.builder().setQuote(null).get().print(sb)) {
             assertInitialState(printer);
             final StringReader value = new StringReader(content);
             printer.print(value);
@@ -1920,6 +1920,30 @@ class CSVPrinterTest {
             printer.print(value);
         }
         assertEquals(content, sw.toString());
+    }
+
+    /**
+     * Tests that {@link CSVPrinter#printRecord(Iterable)} writes and counts one empty record for a {@code null} iterable.
+     *
+     * <p>
+     * Parsing with {@link CSVFormat#RFC4180} preserves empty lines, so the test accepts both quoted and unquoted empty fields.
+     * </p>
+     *
+     * @throws IOException If an I/O error occurs while printing or parsing the record.
+     */
+    @Test
+    void testPrintRecordNullIterableWritesEmptyRecord() throws IOException {
+        final CSVFormat format = CSVFormat.RFC4180;
+        final StringWriter sw = new StringWriter();
+        try (CSVPrinter printer = new CSVPrinter(sw, format)) {
+            printer.printRecord((Iterable<?>) null);
+            assertEquals(1, printer.getRecordCount());
+        }
+        try (CSVParser parser = CSVParser.parse(sw.toString(), format)) {
+            final List<CSVRecord> records = parser.getRecords();
+            assertEquals(1, records.size());
+            assertArrayEquals(new String[] { "" }, records.get(0).values());
+        }
     }
 
     @ParameterizedTest
@@ -1994,6 +2018,29 @@ class CSVPrinterTest {
             final List<CSVRecord> records = parser.getRecords();
             assertFalse(records.isEmpty());
             Utils.compare("Fail", res, records, -1);
+        }
+    }
+
+    /**
+     * Tests that {@link CSVPrinter#printRecord(Stream)} consumes a flattened stream incrementally.
+     *
+     * <p>
+     * The printer must propagate the first write's {@link IOException} without exhausting the inner stream or counting the incomplete record.
+     * </p>
+     *
+     * @throws IOException If creating or closing the printer fails.
+     */
+    @Test
+    void testPrintRecordStreamWriteFailureDoesNotDrainFlatMap() throws IOException {
+        final TestWriter writer = new TestWriter();
+        writer.writeFailure = new IOException("First write failed");
+        final int size = 1_000;
+        final AtomicInteger generated = new AtomicInteger();
+        try (CSVPrinter printer = new CSVPrinter(writer, CSVFormat.DEFAULT);
+                Stream<Integer> values = Stream.of(size).flatMap(count -> Stream.generate(generated::incrementAndGet).limit(count))) {
+            assertSame(writer.writeFailure, assertThrows(IOException.class, () -> printer.printRecord(values)));
+            assertTrue(generated.get() < size, "The first write should occur before the inner stream is exhausted.");
+            assertEquals(0, printer.getRecordCount());
         }
     }
 

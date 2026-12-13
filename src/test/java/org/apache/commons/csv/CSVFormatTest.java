@@ -94,6 +94,36 @@ class CSVFormatTest {
         assertNotSame(builder.get(), builder.build());
     }
 
+    /**
+     * Tests that reusing a builder with a different delimiter preserves the quoting rules of the original format and its copies.
+     */
+    @Test
+    void testDelimiterBuilderReuse() {
+        final CSVFormat original = CSVFormat.DEFAULT.builder().setDelimiter("||").get();
+        final Builder builder = original.builder();
+        final CSVFormat copy = builder.get();
+        final CSVFormat comma = builder.setDelimiter(',').get();
+        final CSVFormat colon = builder.setDelimiter("::").get();
+        final Object[] values = { "", "a||b", "a,b", "a::b" };
+        assertEquals("||\"a||b\"||a,b||a::b", original.format(values));
+        assertEquals(original.format(values), copy.format(values));
+        assertEquals(",a||b,\"a,b\",a::b", comma.format(values));
+        assertEquals("::a||b::a,b::\"a::b\"", colon.format(values));
+    }
+
+    /**
+     * Tests that changing the returned delimiter characters cannot affect quoting or field boundaries.
+     */
+    @Test
+    void testDelimiterCharArrayIsDefensiveCopy() {
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setDelimiter("||").get();
+        assertEquals("\"a||b\"", format.format("a||b"));
+        final char[] delimiter = format.getDelimiterCharArray();
+        delimiter[0] = '#';
+        assertArrayEquals(new char[] { '|', '|' }, format.getDelimiterCharArray());
+        assertEquals("||\"a||b\"||a#|b", format.format("", "a||b", "a#|b"));
+    }
+
     @Test
     void testDelimiterCharLineBreakCrThrowsException1() {
         assertThrows(IllegalArgumentException.class, () -> CSVFormat.DEFAULT.builder().setDelimiter(Constants.CR).get());
@@ -1153,13 +1183,14 @@ class CSVFormatTest {
         final CSVFormat format = (CSVFormat) in.readObject();
 
         assertNotNull(format);
-        assertEquals(CSVFormat.DEFAULT.getDelimiter(), format.getDelimiter(), "delimiter");
+        assertEquals(CSVFormat.DEFAULT.getDelimiterString(), format.getDelimiterString(), "delimiter");
         assertEquals(CSVFormat.DEFAULT.getQuoteCharacter(), format.getQuoteCharacter(), "encapsulator");
         assertEquals(CSVFormat.DEFAULT.getCommentMarker(), format.getCommentMarker(), "comment start");
         assertEquals(CSVFormat.DEFAULT.getRecordSeparator(), format.getRecordSeparator(), "record separator");
         assertEquals(CSVFormat.DEFAULT.getEscapeCharacter(), format.getEscapeCharacter(), "escape");
         assertEquals(CSVFormat.DEFAULT.getIgnoreSurroundingSpaces(), format.getIgnoreSurroundingSpaces(), "trim");
         assertEquals(CSVFormat.DEFAULT.getIgnoreEmptyLines(), format.getIgnoreEmptyLines(), "empty lines");
+        assertEquals(",\"a,b\"", format.format("", "a,b"));
     }
 
     @Test
@@ -1594,7 +1625,7 @@ class CSVFormatTest {
         assertNotEquals(csvFormat, csvFormatTwo); // CSV-244 - should not be equal
 
         assertNotEquals(csvFormatTwo, csvFormat); // CSV-244 - should not be equal
-        assertEquals("\"\",,,,,,,", string);
+        assertEquals(",,,,,,,", string);
 
     }
 
