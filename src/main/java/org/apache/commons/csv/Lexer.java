@@ -23,7 +23,6 @@ import static org.apache.commons.io.IOUtils.EOF;
 
 import java.io.Closeable;
 import java.io.IOException;
-import java.util.Arrays;
 
 import org.apache.commons.io.IOUtils;
 
@@ -46,6 +45,9 @@ final class Lexer implements Closeable {
     private final boolean lenientEof;
     private final boolean trailingData;
 
+    /** Whether complete fields can be copied directly out of the reader buffer. */
+    private final boolean scanBuffer;
+
     /** The buffered reader. */
     private final ExtendedBufferedReader reader;
     private String firstEol;
@@ -62,8 +64,33 @@ final class Lexer implements Closeable {
         this.ignoreEmptyLines = format.getIgnoreEmptyLines();
         this.lenientEof = format.getLenientEof();
         this.trailingData = format.getTrailingData();
+        this.scanBuffer = delimiter.length == 1 && escape == Constants.UNDEFINED && !ignoreSurroundingSpaces;
         this.delimiterBuf = new char[delimiter.length - 1];
         this.escapeDelimiterBuf = new char[2 * delimiter.length - 1];
+    }
+
+    /**
+     * Appends an ordinary character and the remaining buffered text up to the next special character.
+     * The reader handles line breaks separately so it can update the line and character positions.
+     *
+     * @param token The token being built.
+     * @param current The character just read.
+     * @param stop The quote character or the first character of the delimiter.
+     * @throws IOException If a character cannot be encoded.
+     */
+    private void appendBufferedText(final Token token, final int current, final int stop) throws IOException {
+        token.buffer.append((char) current);
+        final char[] buffer = reader.getBuffer();
+        final int next = reader.getBufferPosition();
+        final int limit = reader.getBufferLimit();
+        int end = next;
+        while (end < limit && buffer[end] != stop && buffer[end] != escape && buffer[end] != Constants.CR && buffer[end] != Constants.LF) {
+            end++;
+        }
+        if (end > next) {
+            token.buffer.append(buffer, next, end - next);
+            reader.consume(end - next);
+        }
     }
 
     /**
@@ -75,15 +102,15 @@ final class Lexer implements Closeable {
      */
     private void appendNextEscapedCharacterToToken(final Token token) throws IOException {
         if (isEscapeDelimiter()) {
-            token.content.append(delimiter);
+            token.buffer.append(delimiter);
             token.isEscaped = true;
         } else {
             final int unescaped = readEscape();
             if (unescaped == EOF) { // unexpected char after escape
                 // The escape character is kept verbatim, so nothing was translated.
-                token.content.append((char) escape).append((char) reader.getLastChar());
+                token.buffer.append((char) escape).append((char) reader.getLastChar());
             } else {
-                token.content.append((char) unescaped);
+                token.buffer.append((char) unescaped);
                 token.isEscaped = true;
             }
         }
@@ -156,8 +183,9 @@ final class Lexer implements Closeable {
             isLastTokenDelimiter = true;
             return true;
         }
-        Arrays.fill(delimiterBuf, '\0');
-        reader.peek(delimiterBuf);
+        if (reader.peek(delimiterBuf) != delimiterBuf.length) {
+            return false;
+        }
         for (int i = 0; i < delimiterBuf.length; i++) {
             if (delimiterBuf[i] != delimiter[i + 1]) {
                 return false;
@@ -210,9 +238,7 @@ final class Lexer implements Closeable {
      * @throws IOException If an I/O error occurs.
      */
     boolean isEscapeDelimiter() throws IOException {
-        Arrays.fill(escapeDelimiterBuf, '\0');
-        reader.peek(escapeDelimiterBuf);
-        if (escapeDelimiterBuf[0] != delimiter[0]) {
+        if (reader.peek(escapeDelimiterBuf) != escapeDelimiterBuf.length || escapeDelimiterBuf[0] != delimiter[0]) {
             return false;
         }
         for (int i = 1; i < delimiter.length; i++) {
@@ -288,54 +314,93 @@ final class Lexer implements Closeable {
                 // don't set token.isReady here because no content
                 return token;
             }
-            final String comment = line.trim();
-            token.content.append(comment);
+            token.content = line.trim();
             token.type = Token.Type.COMMENT;
             return token;
         }
-        // Important: make sure a new char gets consumed in each iteration
-        while (token.type == Token.Type.INVALID) {
-            // isDelimiter consumes the trailing characters of a multi-character delimiter as a side effect, so it must
-            // only be evaluated once per character. Remember a match found while skipping whitespace below.
-            boolean delimiter = false;
-            // ignore whitespaces at beginning of a token
-            if (ignoreSurroundingSpaces) {
-                while (Character.isWhitespace((char) c) && !eol) {
-                    if (isDelimiter(c)) {
-                        delimiter = true;
-                        break;
-                    }
-                    c = reader.read();
-                    eol = readEndOfLine(c);
+        // A successful multi-character delimiter check consumes the tail, so only check each character once.
+        if (ignoreSurroundingSpaces) {
+            while (!eol && Character.isWhitespace((char) c)) {
+                if (isDelimiter(c)) {
+                    token.type = Token.Type.TOKEN;
+                    return token;
                 }
+                c = reader.read();
+                eol = readEndOfLine(c);
             }
-            // ok, start of token reached: encapsulated, or token
-            if (delimiter || isDelimiter(c)) {
-                // empty token return TOKEN("")
-                token.type = Token.Type.TOKEN;
-            } else if (eol) {
-                // empty token return EORECORD("")
-                // noop: token.content.append("");
-                token.type = Token.Type.EORECORD;
-            } else if (isQuoteChar(c)) {
-                // consume encapsulated token
-                parseEncapsulatedToken(token);
-            } else if (isEndOfFile(c)) {
-                // end of file return EOF()
-                // noop: token.content.append("");
-                token.type = Token.Type.EOF;
-                token.isReady = true; // there is data at EOF
-            } else {
-                // next token must be a simple token
-                // add removed blanks when not ignoring whitespace chars...
-                parseSimpleToken(token, c);
-            }
+        }
+        if (isDelimiter(c)) {
+            token.content = "";
+            token.type = Token.Type.TOKEN;
+        } else if (eol) {
+            token.content = "";
+            token.type = Token.Type.EORECORD;
+        } else if (isEndOfFile(c)) {
+            token.content = "";
+            token.type = Token.Type.EOF;
+            token.isReady = true;
+        } else if (scanBuffer && parseBufferedToken(token, c)) {
+            return token;
+        } else if (isQuoteChar(c)) {
+            return parseEncapsulatedToken(token);
+        } else {
+            return parseSimpleToken(token, c);
         }
         return token;
     }
 
     private int nullToDisabled(final Character c) {
         return c == null ? Constants.UNDEFINED : c.charValue(); // Explicit unboxing
+    }
+
+    /**
+     * Scans a complete field in the current buffer. On a split field, embedded newline, doubled quote or trailing text, leave the reader untouched
+     * so that the regular parsing loop can handle it.
+     *
+     * @param token The token to fill.
+     * @param first The first character, already consumed by {@link #nextToken(Token)}.
+     * @return Whether the field and its terminator were consumed.
+     * @throws IOException If reading fails.
+     */
+    private boolean parseBufferedToken(final Token token, final int first) throws IOException {
+        final char[] buffer = reader.getBuffer();
+        final int next = reader.getBufferPosition();
+        final int limit = reader.getBufferLimit();
+        final boolean quoted = isQuoteChar(first);
+        final char separator = delimiter[0];
+        final int stop = quoted ? quoteChar : separator;
+        int end = next;
+        while (end < limit && buffer[end] != stop && buffer[end] != Constants.CR && buffer[end] != Constants.LF) {
+            end++;
+        }
+        if (end == limit) {
+            return false;
+        }
+        int terminator = end;
+        if (quoted) {
+            terminator++;
+            if (buffer[end] != quoteChar || terminator == limit) {
+                return false;
+            }
+            final char following = buffer[terminator];
+            if (following != separator && following != Constants.CR && following != Constants.LF) {
+                return false;
+            }
+        }
+        // No lookahead since reading the first character. Include it unless it was the opening quote.
+        final int start = quoted ? next : next - 1;
+        token.content = start == end ? "" : new String(buffer, start, end - start);
+        token.isQuoted = quoted;
+        reader.consume(terminator - next);
+        final int c = reader.read();
+        isLastTokenDelimiter = c == separator;
+        if (isLastTokenDelimiter) {
+            token.type = Token.Type.TOKEN;
+        } else {
+            readEndOfLine(c);
+            token.type = Token.Type.EORECORD;
+        }
+        return true;
     }
 
     /**
@@ -372,7 +437,7 @@ final class Lexer implements Closeable {
                 if (isQuoteChar(reader.peek())) {
                     // double or escaped encapsulator -> add single encapsulator to token
                     c = reader.read();
-                    token.content.append((char) c);
+                    token.buffer.append((char) c);
                 } else {
                     // token finish mark (encapsulator) reached: ignore whitespace till delimiter
                     while (true) {
@@ -391,7 +456,7 @@ final class Lexer implements Closeable {
                             return token;
                         }
                         if (trailingData) {
-                            token.content.append((char) c);
+                            token.buffer.append((char) c);
                         } else if (!Character.isWhitespace((char) c)) {
                             // error invalid char between token and next delimiter
                             throw new CSVException("Invalid character between encapsulated token and delimiter at line: %,d, position: %,d",
@@ -410,8 +475,7 @@ final class Lexer implements Closeable {
                 // error condition (end of file before end of token)
                 throw new CSVException("(startline %,d) EOF reached before encapsulated token finished", startLineNumber);
             } else {
-                // consume character
-                token.content.append((char) c);
+                appendBufferedText(token, c, quoteChar);
             }
         }
     }
@@ -455,13 +519,13 @@ final class Lexer implements Closeable {
             if (isEscape(cur)) {
                 appendNextEscapedCharacterToToken(token);
             } else {
-                token.content.append((char) cur);
+                appendBufferedText(token, cur, delimiter[0]);
             }
             cur = reader.read(); // continue
         }
 
         if (ignoreSurroundingSpaces) {
-            trimTrailingSpaces(token.content);
+            trimTrailingSpaces(token.buffer);
         }
 
         return token;

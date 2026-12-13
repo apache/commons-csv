@@ -120,6 +120,25 @@ class LexerTest {
     }
 
     @Test
+    void testBufferedAndEscapedFieldsReuseToken() throws IOException {
+        final String input = "a\"b,\"c,d\",\"e\"\"f\",,\"g\r\nh\",\"i\"  ,j,\r\nk,";
+        final String[] expected = { "a\"b", "c,d", "e\"f", "", "g\r\nh", "i", "j", "", "k", "" };
+        final Token token = new Token();
+        try (Lexer lexer = createLexer(input, CSVFormat.DEFAULT)) {
+            for (int i = 0; i < expected.length; i++) {
+                token.reset();
+                lexer.nextToken(token);
+                assertContent(expected[i], token);
+                assertEquals(i == 7 ? EORECORD : i == 9 ? EOF : TOKEN, token.type);
+                assertEquals(i == 1 || i == 2 || i == 4 || i == 5, token.isQuoted);
+            }
+            assertTrue(token.isReady);
+            assertEquals(Constants.CRLF, lexer.getFirstEol());
+            assertEquals(3, lexer.getCurrentLineNumber());
+        }
+    }
+
+    @Test
     void testComments() throws IOException {
         // @formatter:off
         final String code = "first,line,\n" +

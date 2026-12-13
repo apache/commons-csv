@@ -30,9 +30,11 @@ import java.nio.CharBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
 import java.nio.charset.CharsetEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 
 import org.apache.commons.io.IOUtils;
-import org.apache.commons.io.input.UnsynchronizedBufferedReader;
+import org.apache.commons.io.input.UnsynchronizedReader;
 
 /**
  * A special buffered reader which supports sophisticated read access.
@@ -41,7 +43,7 @@ import org.apache.commons.io.input.UnsynchronizedBufferedReader;
  * characters have been read with {@link #getPosition()}.
  * </p>
  */
-final class ExtendedBufferedReader extends UnsynchronizedBufferedReader {
+final class ExtendedBufferedReader extends UnsynchronizedReader {
 
     /**
      * Measures the byte-order mark that {@code encoder} prepends to every {@link CharsetEncoder#encode(CharBuffer)} call. Charsets such as {@code UTF-16} emit
@@ -59,6 +61,16 @@ final class ExtendedBufferedReader extends UnsynchronizedBufferedReader {
             return 0;
         }
     }
+
+    /** Source for the single buffer shared by character reads, lookahead and field scans. */
+    private final Reader source;
+
+    /** Unread characters occupy [next, limit). A mark retains characters before next across refills. */
+    private char[] buffer = new char[IOUtils.DEFAULT_BUFFER_SIZE];
+    private int next;
+    private int limit;
+    private int mark = -1;
+    private int markLimit;
 
     /** The last char returned */
     private int lastChar = UNDEFINED;
@@ -80,7 +92,10 @@ final class ExtendedBufferedReader extends UnsynchronizedBufferedReader {
 
     private long bytesReadMark;
 
-    /** Encoder for calculating the number of bytes for each character read. */
+    /** Counts UTF-8 bytes directly, without allocating encoder buffers for every character. */
+    private final boolean utf8;
+
+    /** Encoder for other tracked character sets. */
     private final CharsetEncoder encoder;
 
     /** Bytes {@link #encoder} emits as a byte-order mark on every {@link CharsetEncoder#encode(CharBuffer)} call (for example {@code UTF-16}). */
@@ -94,16 +109,16 @@ final class ExtendedBufferedReader extends UnsynchronizedBufferedReader {
     }
 
     /**
-     * Constructs a new instance with the specified reader, character set, and byte tracking option. Initializes an encoder if byte tracking is enabled and a
-     * character set is provided.
+     * Constructs a new instance with the specified reader, character set, and byte tracking option.
      *
-     * @param reader     The reader supports a look-ahead option.
+     * @param reader     The underlying reader.
      * @param charset    The character set for encoding, or {@code null} if not applicable.
      * @param trackBytes {@code true} to enable byte tracking; {@code false} to disable it.
      */
     ExtendedBufferedReader(final Reader reader, final Charset charset, final boolean trackBytes) {
-        super(reader);
-        encoder = charset != null && trackBytes ? charset.newEncoder() : null;
+        source = reader;
+        utf8 = trackBytes && charset == StandardCharsets.UTF_8;
+        encoder = charset != null && trackBytes && !utf8 ? charset.newEncoder() : null;
         bomLength = encoder != null ? measureBomLength(encoder) : 0;
     }
 
@@ -114,9 +129,113 @@ final class ExtendedBufferedReader extends UnsynchronizedBufferedReader {
      */
     @Override
     public void close() throws IOException {
-        // Set ivars before calling super close() in case close() throws an IOException.
+        if (!isClosed()) {
+            lastChar = EOF;
+            source.close();
+            buffer = null;
+            next = limit = 0;
+            super.close();
+        }
+    }
+
+    /**
+     * Advances over buffered field text containing no line breaks.
+     *
+     * @param count Number of buffered characters to consume.
+     * @throws CharacterCodingException If a character cannot be encoded.
+     */
+    void consume(final int count) throws CharacterCodingException {
+        if (count > 0) {
+            if (utf8 || encoder != null) {
+                final int end = next + count;
+                while (next < end) {
+                    final char current = buffer[next++];
+                    bytesRead += getEncodedCharLength(current);
+                    lastChar = current;
+                    position++;
+                }
+            } else {
+                next += count;
+                position += count;
+                lastChar = buffer[next - 1];
+            }
+        }
+    }
+
+    /**
+     * Counts an unterminated final line once, without counting EOF as a character.
+     *
+     * @return {@link IOUtils#EOF}.
+     */
+    private int endOfInput() {
+        lineNumber = getLineNumber();
         lastChar = EOF;
-        super.close();
+        return EOF;
+    }
+
+    /**
+     * Refills the buffer while retaining both unread characters and any active mark.
+     * Only lookahead and bulk reads request more than one character. A short read can already contain a complete record.
+     *
+     * @param required Number of unread characters requested.
+     * @return Whether any characters are available, including a partial match at EOF.
+     * @throws IOException If reading fails.
+     */
+    private boolean fill(final int required) throws IOException {
+        if (isClosed()) {
+            throw new IOException("Stream closed");
+        }
+        if (mark >= 0 && next - mark >= markLimit) {
+            mark = -1;
+        }
+        final int start = mark < 0 ? next : mark;
+        if (start > 0 && start < limit) {
+            System.arraycopy(buffer, start, buffer, 0, limit - start);
+        }
+        next -= start;
+        limit -= start;
+        if (mark >= 0) {
+            mark = 0;
+        }
+        while (limit - next < required) {
+            if (limit == buffer.length) {
+                final int capacity = Math.max(markLimit, Math.addExact(next, required));
+                buffer = Arrays.copyOf(buffer, (int) Math.min(capacity, 2L * buffer.length));
+            }
+            final int count = source.read(buffer, limit, buffer.length - limit);
+            if (count == EOF) {
+                break;
+            }
+            limit += count;
+        }
+        return next < limit;
+    }
+
+    /**
+     * Gets the current buffer for scanning.
+     *
+     * @return The live buffer, which the lexer must only read until the next refill.
+     */
+    char[] getBuffer() {
+        return buffer;
+    }
+
+    /**
+     * Gets the exclusive end of the buffered data.
+     *
+     * @return The exclusive end index.
+     */
+    int getBufferLimit() {
+        return limit;
+    }
+
+    /**
+     * Gets the index of the next unread character.
+     *
+     * @return The current buffer index.
+     */
+    int getBufferPosition() {
+        return next;
     }
 
     /**
@@ -171,6 +290,9 @@ final class ExtendedBufferedReader extends UnsynchronizedBufferedReader {
         final char cChar = (char) current;
         final char lChar = (char) previous;
         if (!Character.isSurrogate(cChar)) {
+            if (utf8) {
+                return current < 0x80 ? 1 : current < 0x800 ? 2 : 3;
+            }
             return encoder.encode(CharBuffer.wrap(new char[] { cChar })).limit() - bomLength;
         }
         if (Character.isHighSurrogate(cChar)) {
@@ -178,7 +300,7 @@ final class ExtendedBufferedReader extends UnsynchronizedBufferedReader {
             return 0;
         }
         if (Character.isSurrogatePair(lChar, cChar)) {
-            return encoder.encode(CharBuffer.wrap(new char[] { lChar, cChar })).limit() - bomLength;
+            return utf8 ? 4 : encoder.encode(CharBuffer.wrap(new char[] { lChar, cChar })).limit() - bomLength;
         }
         throw new CharacterCodingException();
     }
@@ -218,52 +340,84 @@ final class ExtendedBufferedReader extends UnsynchronizedBufferedReader {
 
     @Override
     public void mark(final int readAheadLimit) throws IOException {
+        if (readAheadLimit < 0) {
+            throw new IllegalArgumentException("Negative read-ahead limit");
+        }
+        if (isClosed()) {
+            throw new IOException("Stream closed");
+        }
+        mark = next;
+        markLimit = readAheadLimit;
         lineNumberMark = lineNumber;
         lastCharMark = lastChar;
         positionMark = position;
         bytesReadMark = bytesRead;
-        super.mark(readAheadLimit);
+    }
+
+    @Override
+    public boolean markSupported() {
+        return true;
     }
 
     /**
-     * Fills {@code array} with the characters that follow the current position without consuming them.
-     * <p>
-     * Overridden because the inherited implementation stops at the first short read, which leaves the tail of the array holding stale content when the source
-     * delivers data in chunks. Callers compare the whole array against a multi-character delimiter, so a partial fill makes them miss a delimiter that is
-     * really there.
-     * </p>
+     * Gets the next character without consuming it.
      *
-     * @param array the buffer to fill.
-     * @return the number of characters peeked, or {@link IOUtils#EOF} at the end of the stream.
-     * @throws IOException If an I/O error occurs.
+     * @return The next character or {@link IOUtils#EOF}.
+     * @throws IOException If reading fails.
      */
-    @Override
-    public int peek(final char[] array) throws IOException {
-        final int length = array.length;
+    int peek() throws IOException {
+        if (next == limit && !fill(1)) {
+            return EOF;
+        }
+        // Preserve encoding errors on lookahead without advancing the byte position.
+        if (encoder != null || utf8 && Character.isLowSurrogate(buffer[next])) {
+            getEncodedCharLength(buffer[next]);
+        }
+        return buffer[next];
+    }
+
+    /**
+     * Fills the lookahead buffer, including when the source supplies only one character per read.
+     *
+     * @param array The destination for peeked characters.
+     * @return The number of characters peeked or {@link IOUtils#EOF}.
+     * @throws IOException If reading fails.
+     */
+    int peek(final char[] array) throws IOException {
+        return peek(array, 0, array.length);
+    }
+
+    /**
+     * Copies buffered characters without consuming them, so an interrupted refill leaves the unread prefix intact.
+     *
+     * @param array The destination array.
+     * @param offset The first destination index.
+     * @param length The number of characters requested.
+     * @return The number of characters copied or {@link IOUtils#EOF}.
+     * @throws IOException If reading fails.
+     */
+    private int peek(final char[] array, final int offset, final int length) throws IOException {
         if (length == 0) {
             return 0;
         }
-        super.mark(length);
-        int len = 0;
-        while (len < length) {
-            final int more = super.read(array, len, length - len);
-            if (more == EOF) {
-                break;
-            }
-            len += more;
+        if (length > limit - next && !fill(length)) {
+            return EOF;
         }
-        super.reset();
-        return len == 0 ? EOF : len;
+        final int count = Math.min(length, limit - next);
+        System.arraycopy(buffer, next, array, offset, count);
+        return count;
     }
 
     @Override
     public int read() throws IOException {
-        final int current = super.read();
-        if (current == CR || current == LF && lastChar != CR ||
-                current == EOF && lastChar != CR && lastChar != LF && lastChar != EOF && lastChar != UNDEFINED) {
+        if (next == limit && !fill(1)) {
+            return endOfInput();
+        }
+        final int current = buffer[next++];
+        if (current == CR || current == LF && lastChar != CR) {
             lineNumber++;
         }
-        if (encoder != null && current != EOF) {
+        if (utf8 || encoder != null) {
             this.bytesRead += getEncodedCharLength(current);
         }
         lastChar = current;
@@ -276,34 +430,26 @@ final class ExtendedBufferedReader extends UnsynchronizedBufferedReader {
         if (length == 0) {
             return 0;
         }
-        int len = super.read(buf, offset, length);
-        // The underlying buffered reader stops early once the source reports it is not ready, so a stream that delivers data in chunks (a socket or a pipe)
-        // yields a short read. Callers match multi-character sequences against this buffer, so keep reading until it is full or the source is exhausted.
-        while (len > 0 && len < length) {
-            final int more = super.read(buf, offset + len, length - len);
-            if (more == EOF) {
-                break;
-            }
-            len += more;
+        IOUtils.checkFromIndexSize(buf, offset, length);
+        final int len = peek(buf, offset, length);
+        if (len == EOF) {
+            return endOfInput();
         }
-        if (encoder != null && len > 0) {
+        if (utf8 || encoder != null) {
             this.bytesRead += getEncodedCharLength(buf, offset, len);
         }
-        if (len > 0) {
-            for (int i = offset; i < offset + len; i++) {
-                final char ch = buf[i];
-                if (ch == LF) {
-                    if (CR != (i > offset ? buf[i - 1] : lastChar)) {
-                        lineNumber++;
-                    }
-                } else if (ch == CR) {
+        for (int i = offset; i < offset + len; i++) {
+            final char ch = buf[i];
+            if (ch == LF) {
+                if (CR != (i > offset ? buf[i - 1] : lastChar)) {
                     lineNumber++;
                 }
+            } else if (ch == CR) {
+                lineNumber++;
             }
-            lastChar = buf[offset + len - 1];
-        } else if (len == EOF) {
-            lastChar = EOF;
         }
+        lastChar = buf[offset + len - 1];
+        next += len;
         position += len;
         return len;
     }
@@ -318,9 +464,9 @@ final class ExtendedBufferedReader extends UnsynchronizedBufferedReader {
      * </p>
      *
      * @return The line that was read, or null if reached EOF.
+     * @throws IOException If reading fails.
      */
-    @Override
-    public String readLine() throws IOException {
+    String readLine() throws IOException {
         if (peek() == EOF) {
             return null;
         }
@@ -342,11 +488,22 @@ final class ExtendedBufferedReader extends UnsynchronizedBufferedReader {
     }
 
     @Override
+    public boolean ready() throws IOException {
+        if (isClosed()) {
+            throw new IOException("Stream closed");
+        }
+        return next < limit || source.ready();
+    }
+
+    @Override
     public void reset() throws IOException {
+        if (isClosed() || mark < 0) {
+            throw new IOException("Invalid mark");
+        }
+        next = mark;
         lineNumber = lineNumberMark;
         lastChar = lastCharMark;
         position = positionMark;
         bytesRead = bytesReadMark;
-        super.reset();
     }
 }

@@ -53,8 +53,11 @@ final class Token {
     /** Token type */
     Token.Type type = INVALID;
 
-    /** The content buffer, never null. */
-    final StringBuilder content = new StringBuilder(DEFAULT_CAPACITY);
+    /** Reused for fields that span buffers or require escape processing. */
+    final StringBuilder buffer = new StringBuilder(DEFAULT_CAPACITY);
+
+    /** Either the reusable buffer or a complete field copied directly from the input. */
+    CharSequence content = buffer;
 
     /** Token ready flag: indicates a valid token with content (ready for the parser). */
     boolean isReady;
@@ -65,7 +68,8 @@ final class Token {
     boolean isEscaped;
 
     void reset() {
-        content.setLength(0);
+        content = buffer;
+        buffer.setLength(0);
         type = INVALID;
         isReady = false;
         isQuoted = false;
