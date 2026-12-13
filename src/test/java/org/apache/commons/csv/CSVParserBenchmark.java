@@ -25,6 +25,7 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.io.StringReader;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -64,11 +65,12 @@ public class CSVParserBenchmark {
     @Param("string")
     public String source;
 
-    /** Whether to track UTF-8 byte offsets. */
+    /** Whether to track byte offsets in the source encoding. */
     @Param({ "false", "true" })
     public boolean trackBytes;
 
     private byte[] bytes;
+    private Charset charset;
     private String data;
     private Path file;
     private CSVFormat format;
@@ -128,8 +130,10 @@ public class CSVParserBenchmark {
         case "string":
             reader = new StringReader(data);
             break;
+        case "latin1":
+        case "utf16":
         case "utf8":
-            reader = new InputStreamReader(new ByteArrayInputStream(bytes), StandardCharsets.UTF_8);
+            reader = new InputStreamReader(new ByteArrayInputStream(bytes), charset);
             break;
         case "file":
             reader = new InputStreamReader(Files.newInputStream(file), StandardCharsets.UTF_8);
@@ -137,7 +141,7 @@ public class CSVParserBenchmark {
         default:
             throw new IllegalArgumentException(source);
         }
-        return CSVParser.builder().setReader(reader).setFormat(format).setCharset(StandardCharsets.UTF_8).setTrackBytes(trackBytes).get();
+        return CSVParser.builder().setReader(reader).setFormat(format).setCharset(charset).setTrackBytes(trackBytes).get();
     }
 
     /**
@@ -152,7 +156,8 @@ public class CSVParserBenchmark {
         try (CSVParser parser = openParser()) {
             for (final CSVRecord record : parser) {
                 for (int i = 0; i < record.size(); i++) {
-                    sum += record.get(i).length();
+                    final String value = record.get(i);
+                    sum += value == null ? 0 : value.length();
                 }
                 sum += record.getBytePosition();
             }
@@ -176,6 +181,14 @@ public class CSVParserBenchmark {
             break;
         case "cities":
         case "quoted":
+            loadCities(rows);
+            break;
+        case "trim":
+            format = format.builder().setTrim(true).get();
+            loadCities(rows);
+            break;
+        case "nulls":
+            format = format.builder().setNullString("").get();
             loadCities(rows);
             break;
         case "small":
@@ -211,8 +224,18 @@ public class CSVParserBenchmark {
         default:
             throw new IllegalArgumentException(dataset);
         }
-        if ("utf8".equals(source)) {
-            bytes = data.getBytes(StandardCharsets.UTF_8);
+        charset = StandardCharsets.UTF_8;
+        if ("latin1".equals(source)) {
+            charset = StandardCharsets.ISO_8859_1;
+            if (!charset.newEncoder().canEncode(data)) {
+                throw new IllegalArgumentException("Dataset cannot be encoded as Latin-1: " + dataset);
+            }
+            bytes = data.getBytes(charset);
+        } else if ("utf16".equals(source)) {
+            charset = StandardCharsets.UTF_16;
+            bytes = data.getBytes(charset);
+        } else if ("utf8".equals(source)) {
+            bytes = data.getBytes(charset);
         } else if ("file".equals(source)) {
             file = Files.createTempFile("commons-csv-benchmark", ".csv");
             Files.write(file, data.getBytes(StandardCharsets.UTF_8));

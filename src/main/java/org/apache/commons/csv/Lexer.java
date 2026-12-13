@@ -36,9 +36,20 @@ final class Lexer implements Closeable {
     private static final String CR_STRING = Character.toString(Constants.CR);
     private static final String LF_STRING = Character.toString(Constants.LF);
 
+    /** Immutable values for single-character ASCII fields, independent of the parsed input. */
+    private static final String[] ASCII_STRINGS = new String[128];
+
+    static {
+        for (int i = 0; i < ASCII_STRINGS.length; i++) {
+            ASCII_STRINGS[i] = Character.toString((char) i);
+        }
+    }
+
     private final char[] delimiter;
-    private final char[] delimiterBuf;
-    private final char[] escapeDelimiterBuf;
+
+    /** Delimiter text following the first escape, with escapes between the remaining characters. */
+    private final char[] escapedDelimiter;
+
     private final int escape;
     private final int quoteChar;
     private final int commentStart;
@@ -70,8 +81,16 @@ final class Lexer implements Closeable {
         this.lenientEof = format.getLenientEof();
         this.trailingData = format.getTrailingData();
         this.scanBuffer = delimiter.length == 1 && escape == Constants.UNDEFINED && !ignoreSurroundingSpaces;
-        this.delimiterBuf = new char[delimiter.length - 1];
-        this.escapeDelimiterBuf = new char[2 * delimiter.length - 1];
+        if (delimiter.length == 1 || escape == Constants.UNDEFINED) {
+            escapedDelimiter = delimiter;
+        } else {
+            escapedDelimiter = new char[2 * delimiter.length - 1];
+            escapedDelimiter[0] = delimiter[0];
+            for (int i = 1; i < delimiter.length; i++) {
+                escapedDelimiter[2 * i - 1] = (char) escape;
+                escapedDelimiter[2 * i] = delimiter[i];
+            }
+        }
     }
 
     /**
@@ -145,7 +164,12 @@ final class Lexer implements Closeable {
     private int findTerminator(final char[] buffer, final int start, final int limit, final boolean quoted, final char separator) {
         final int stop = quoted ? quoteChar : separator;
         int end = start;
-        while (end < limit && buffer[end] != stop && buffer[end] != Constants.CR && buffer[end] != Constants.LF) {
+        while (end < limit) {
+            final char c = buffer[end];
+            // Skip both line-ending comparisons for printable characters.
+            if (c == stop || c <= Constants.CR && (c == Constants.CR || c == Constants.LF)) {
+                break;
+            }
             end++;
         }
         if (quoted && end < limit) {
@@ -200,7 +224,7 @@ final class Lexer implements Closeable {
     }
 
     /**
-     * Tests whether the next characters constitute a delimiter through {@link ExtendedBufferedReader#peek(char[])}.
+     * Tests whether the current character starts a delimiter and consumes its remaining characters on a match.
      *
      * @param ch
      *             the current character.
@@ -209,23 +233,9 @@ final class Lexer implements Closeable {
      */
     boolean isDelimiter(final int ch) throws IOException {
         isLastTokenDelimiter = false;
-        if (ch != delimiter[0]) {
-            return false;
+        if (ch == delimiter[0]) {
+            isLastTokenDelimiter = delimiter.length == 1 || reader.consumeDelimiter(delimiter, 1);
         }
-        if (delimiter.length == 1) {
-            isLastTokenDelimiter = true;
-            return true;
-        }
-        if (reader.peek(delimiterBuf) != delimiterBuf.length) {
-            return false;
-        }
-        for (int i = 0; i < delimiterBuf.length; i++) {
-            if (delimiterBuf[i] != delimiter[i + 1]) {
-                return false;
-            }
-        }
-        final int count = reader.read(delimiterBuf, 0, delimiterBuf.length);
-        isLastTokenDelimiter = count != EOF;
         return isLastTokenDelimiter;
     }
 
@@ -263,7 +273,7 @@ final class Lexer implements Closeable {
     }
 
     /**
-     * Tests if the next characters constitute a escape delimiter through {@link ExtendedBufferedReader#peek(char[])}.
+     * Tests for and consumes an escaped delimiter after the initial escape character.
      *
      * For example, for delimiter "[|]" and escape '!', return true if the next characters constitute "![!|!]".
      *
@@ -271,16 +281,7 @@ final class Lexer implements Closeable {
      * @throws IOException If an I/O error occurs.
      */
     boolean isEscapeDelimiter() throws IOException {
-        if (reader.peek(escapeDelimiterBuf) != escapeDelimiterBuf.length || escapeDelimiterBuf[0] != delimiter[0]) {
-            return false;
-        }
-        for (int i = 1; i < delimiter.length; i++) {
-            if (escapeDelimiterBuf[2 * i] != delimiter[i] || escapeDelimiterBuf[2 * i - 1] != escape) {
-                return false;
-            }
-        }
-        final int count = reader.read(escapeDelimiterBuf, 0, escapeDelimiterBuf.length);
-        return count != EOF;
+        return reader.consumeDelimiter(escapedDelimiter, 0);
     }
 
     private boolean isMetaChar(final int ch) {
@@ -565,7 +566,7 @@ final class Lexer implements Closeable {
      *
      * <p>
      * A line ending completes the record. Otherwise, this method appends the completed fields to the caller's list and leaves the reader at the first field
-     * that needs token parsing. Only call this method when the raw values need no trimming, null conversion or trailing delimiter handling.
+     * that needs token parsing. The caller handles trimming and null conversion and must not require the original quoting of each field.
      * </p>
      *
      * @param prefix Receives the completed fields only when the record needs further parsing.
@@ -612,7 +613,14 @@ final class Lexer implements Closeable {
             final int fieldEnd = fieldEnds[i];
             final int quoteWidth = isQuoteChar(buffer[fieldStart]) ? 1 : 0;
             final int length = fieldEnd - fieldStart - 2 * quoteWidth;
-            final String value = length == 0 ? "" : new String(buffer, fieldStart + quoteWidth, length);
+            final String value;
+            if (length == 0) {
+                value = "";
+            } else if (length == 1 && buffer[fieldStart + quoteWidth] < ASCII_STRINGS.length) {
+                value = ASCII_STRINGS[buffer[fieldStart + quoteWidth]];
+            } else {
+                value = new String(buffer, fieldStart + quoteWidth, length);
+            }
             if (values != null) {
                 values[i] = value;
             } else {

@@ -309,6 +309,19 @@ class CSVParserTest {
     }
 
     @Test
+    void testBufferedRecordConvertsValuesBeforeAndAfterSplitField() throws IOException {
+        final String longField = StringUtils.repeat('x', IOUtils.DEFAULT_BUFFER_SIZE);
+        final String input = "first\n NULL ,\" NULL \",  a ,\" " + longField + " \", NULL , b \r\n\" NULL \", c , NULL \n";
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setTrim(true).setNullString("NULL").get();
+        try (CSVParser parser = CSVParser.parse(input, format)) {
+            assertValuesEquals(new String[] { "first" }, parser.nextRecord());
+            assertValuesEquals(new String[] { null, null, "a", longField, null, "b" }, parser.nextRecord());
+            assertValuesEquals(new String[] { null, "c", null }, parser.nextRecord());
+            assertNull(parser.nextRecord());
+        }
+    }
+
+    @Test
     void testBufferedRecordEndingInDelimiterAtEof() throws IOException {
         try (CSVParser parser = CSVParser.parse("first\nleft,\"a,b\",,", CSVFormat.DEFAULT)) {
             assertValuesEquals(new String[] { "first" }, parser.nextRecord());
@@ -330,6 +343,17 @@ class CSVParserTest {
             assertEquals(input.indexOf("last"), last.getCharacterPosition());
             assertEquals(last.getCharacterPosition() + 1, last.getBytePosition());
             assertEquals(4, parser.getCurrentLineNumber());
+            assertNull(parser.nextRecord());
+        }
+    }
+
+    @Test
+    void testBufferedRecordSingleCharacterFields() throws IOException {
+        final String input = "first\n\u0000,\"\t\",\f,\",\",\"7\",\u007f,\u0080,é,九\r\n1,2,3\n";
+        try (CSVParser parser = CSVParser.parse(input, CSVFormat.DEFAULT)) {
+            assertValuesEquals(new String[] { "first" }, parser.nextRecord());
+            assertValuesEquals(new String[] { "\u0000", "\t", "\f", ",", "7", "\u007f", "\u0080", "é", "九" }, parser.nextRecord());
+            assertValuesEquals(new String[] { "1", "2", "3" }, parser.nextRecord());
             assertNull(parser.nextRecord());
         }
     }
@@ -410,6 +434,19 @@ class CSVParserTest {
         assertEquals((first + wide).getBytes(UTF_8).length, shortRow.getBytePosition());
         assertEquals("comment", records.get(3).getComment());
         assertValuesEquals(new String[] { "last", "row" }, records.get(3));
+    }
+
+    @Test
+    void testBuilderFormatResetDoesNotAffectExistingParsers() throws IOException {
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setDelimiter(';').setTrim(true).setNullString("NULL").get();
+        final CSVParser.Builder builder = CSVParser.builder().setFormat(format).setCharSequence(" a ; NULL ;b,c\n");
+        try (CSVParser first = builder.get();
+                CSVParser second = builder.get();
+                CSVParser reset = builder.setFormat(null).get()) {
+            assertValuesEquals(new String[] { " a ; NULL ;b", "c" }, reset.nextRecord());
+            assertValuesEquals(new String[] { "a", null, "b,c" }, first.nextRecord());
+            assertValuesEquals(new String[] { "a", null, "b,c" }, second.nextRecord());
+        }
     }
 
     @Test
@@ -928,6 +965,26 @@ class CSVParserTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = { "ISO-8859-1", "UTF-8", "UTF-16LE" })
+    void testGetBytePositionAfterEscapedDelimiterAcrossRefills(final Charset charset) throws IOException {
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setDelimiter("é|").setEscape('!').get();
+        final String first = "a!é!|bé|cé\r\n";
+        try (CSVParser parser = CSVParser.builder()
+                .setReader(new ChunkedReader(first + "dé|e"))
+                .setFormat(format)
+                .setCharset(charset)
+                .setTrackBytes(true)
+                .get()) {
+            assertValuesEquals(new String[] { "aé|b", "cé" }, parser.nextRecord());
+            final CSVRecord second = parser.nextRecord();
+            assertValuesEquals(new String[] { "d", "e" }, second);
+            assertEquals(first.length(), second.getCharacterPosition());
+            assertEquals(first.getBytes(charset).length, second.getBytePosition());
+            assertNull(parser.nextRecord());
+        }
+    }
+
     @Test
     void testGetBytePositionMultiCharacterDelimiter() throws IOException {
         final String code = "aa[|]bb\ncc[|]dd\n";
@@ -948,8 +1005,7 @@ class CSVParserTest {
 
     @Test
     void testGetBytePositionMultiCharacterDelimiterWithSupplementaryChar() throws IOException {
-        // Delimiter holds a 4-byte (surrogate pair) character; the delimiter tail is consumed through
-        // the char[] read path, where the surrogate halves must be paired with the correct neighbor.
+        // The delimiter tail contains a surrogate pair that must count as one four-byte UTF-8 character.
         final String code = "aa[😀]bb\ncc[😀]dd\n";
         final CSVFormat format = CSVFormat.DEFAULT.builder().setDelimiter("[😀]").get();
         try (CSVParser parser = CSVParser.builder()
