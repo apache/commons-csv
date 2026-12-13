@@ -753,6 +753,7 @@ class CSVPrinterTest {
         "|||, a|, a\\|",
         "xyxy, axy, a\\x\\y",
         "xyxy, ax, ax",
+        "'xy\0', axy, axy",
         "[|], a[, a[",
         "|||, a||z, a||z"
     })

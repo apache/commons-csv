@@ -2976,11 +2976,10 @@ public final class CSVFormat implements Serializable {
         final char[] lookAheadBuffer = new char[delimLength - 1];
         while (EOF != (c = bufferedReader.read())) {
             builder.append((char) c);
-            Arrays.fill(lookAheadBuffer, (char) 0);
             final int lookAheadCount = Math.max(0, bufferedReader.peek(lookAheadBuffer));
             // Match the delimiter against the current character plus the look-ahead buffer only. Rebuilding the test
             // string from the whole accumulated builder made this loop O(n^2) for values without escapable characters.
-            final String test = String.valueOf((char) c) + new String(lookAheadBuffer);
+            final String test = String.valueOf((char) c) + new String(lookAheadBuffer, 0, lookAheadCount);
             final boolean isDelimiterStart = isDelimiter((char) c, test, 0, delimArray, delimLength);
             final boolean isCr = c == Constants.CR;
             final boolean isLf = c == Constants.LF;
@@ -2992,8 +2991,7 @@ public final class CSVFormat implements Serializable {
             // shift the field boundary. Such a prefix can only start once the end of the stream is within look-ahead
             // range, so a short peek is a precondition. This mirrors the straddle handling in the CharSequence
             // overload of printWithEscapes.
-            if (!straddling && straddleEscapable && lookAheadCount < delimLength - 1 &&
-                    indexOfDelimiterPrefix(String.valueOf((char) c) + new String(lookAheadBuffer, 0, lookAheadCount), delimArray, delimLength) == 0) {
+            if (!straddling && straddleEscapable && lookAheadCount < delimLength - 1 && indexOfDelimiterPrefix(test, delimArray, delimLength) == 0) {
                 straddling = true;
             }
             if (isCr || isLf || c == escape || quoteSet && c == quote || isDelimiterStart || isComment || straddling) {

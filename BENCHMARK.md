@@ -21,11 +21,46 @@ Apache Commons CSV Benchmark
 Apache Commons CSV includes a Java Microbenchmark Harness (JMH) for testing various implementations
 of CSV processing.
 
-Prerequisite
--------------
+Commons CSV parser
+------------------
+
+The `benchmark-parser` profile runs with dependencies from Maven Central. It runs two benchmarks.
+`count` iterates over the records. `parse` also consumes each field length and record byte position.
+One operation opens a parser, reads the dataset and closes the parser. Setup prepares the input
+and checks the record count before timing. JMH writes results to `target/jmh-parser.json`.
+
+```shell
+# Run the default datasets with and without byte tracking.
+mvn test -Pbenchmark-parser
+
+# Check one dataset with a short run.
+mvn test -Pbenchmark-parser -Dbenchmark="CSVParserBenchmark.parse -p dataset=cities -p trackBytes=false -f 1 -wi 1 -i 2"
+
+# Compare input sources and report allocation with the GC profiler.
+mvn test -Pbenchmark-parser -Dbenchmark="CSVParserBenchmark.parse -p dataset=mixed -p source=string,utf8,file -prof gc"
+```
+
+| Parameter | Default | Other values |
+| --- | --- | --- |
+| `dataset` | `cities,quoted` | `full`, `small`, `short`, `wide`, `variable`, `long`, `mixed`, `escaped` |
+| `source` | `string` (StringReader) | `utf8` (in-memory bytes), `file` (temporary UTF-8 file) |
+| `trackBytes` | `false,true` | Select either value to isolate one mode. |
+
+The city datasets use the first 100,000 rows of the bundled city fixture including the header.
+`quoted` wraps every field in quotes. `full` reads all 2,797,246 rows. `small` has one row, `wide`
+has 5,000 rows of 256 fields each, and `long` has 256 rows with a 16,384-character field.
+The other datasets have 100,000 rows each. They cover short fields, changing column counts,
+multiline quoted Unicode data, and escaped multi-character delimiters.
+
+Compare results on the same machine and JDK with the same heap and inputs. Divide the dataset's
+row count by the time per operation in seconds for records per second. Divide `gc.alloc.rate.norm`
+by the row count for allocated bytes per record.
+
+Prerequisite for comparing implementations
+-----------------------------------------
 
 The Skife CSV implementation is not available in Maven Central and therefore must be manually
-installed into the local Maven repository. Run the falling script to download and install
+installed into the local Maven repository. Run the following script to download and install
 the JAR file (~1MB).
 
 ```shell
