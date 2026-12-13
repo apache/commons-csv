@@ -101,6 +101,9 @@ final class ExtendedBufferedReader extends UnsynchronizedReader {
     /** Bytes {@link #encoder} emits as a byte-order mark on every {@link CharsetEncoder#encode(CharBuffer)} call (for example {@code UTF-16}). */
     private final int bomLength;
 
+    /** Encoded byte lengths for Latin-1 characters on the encoder path. Zero denotes an uncached length. */
+    private final int[] encodedLengths;
+
     /**
      * Constructs a new instance using the default buffer size.
      */
@@ -120,6 +123,7 @@ final class ExtendedBufferedReader extends UnsynchronizedReader {
         utf8 = trackBytes && charset == StandardCharsets.UTF_8;
         encoder = charset != null && trackBytes && !utf8 ? charset.newEncoder() : null;
         bomLength = encoder != null ? measureBomLength(encoder) : 0;
+        encodedLengths = encoder == null ? null : new int[256];
     }
 
     /**
@@ -164,6 +168,40 @@ final class ExtendedBufferedReader extends UnsynchronizedReader {
         next = end;
         position += count;
         lastChar = buffer[end - 1];
+    }
+
+    /**
+     * Matches and consumes a delimiter directly in the buffer. Delimiters and escape characters cannot contain line breaks.
+     *
+     * @param delimiter The delimiter, including any embedded escape characters.
+     * @param offset The index of the first character still to be read.
+     * @return Whether all remaining characters matched and were consumed.
+     * @throws IOException If reading or encoding fails.
+     */
+    boolean consumeDelimiter(final char[] delimiter, final int offset) throws IOException {
+        final int length = delimiter.length - offset;
+        if (length == 0) {
+            return true;
+        }
+        if (length > limit - next) {
+            fill(length);
+            if (length > limit - next) {
+                return false;
+            }
+        }
+        for (int i = 0; i < length; i++) {
+            if (buffer[next + i] != delimiter[offset + i]) {
+                return false;
+            }
+        }
+        // As for a bulk read, finish encoding before advancing the reader.
+        if (utf8 || encoder != null) {
+            bytesRead += getEncodedCharLength(buffer, next, length);
+        }
+        next += length;
+        position += length;
+        lastChar = buffer[next - 1];
+        return true;
     }
 
     /**
@@ -297,7 +335,14 @@ final class ExtendedBufferedReader extends UnsynchronizedReader {
             if (utf8) {
                 return current < 0x80 ? 1 : current < 0x800 ? 2 : 3;
             }
-            return encoder.encode(CharBuffer.wrap(new char[] { cChar })).limit() - bomLength;
+            if (cChar < encodedLengths.length && encodedLengths[cChar] != 0) {
+                return encodedLengths[cChar];
+            }
+            final int length = encoder.encode(CharBuffer.wrap(new char[] { cChar })).limit() - bomLength;
+            if (cChar < encodedLengths.length) {
+                encodedLengths[cChar] = length;
+            }
+            return length;
         }
         if (Character.isHighSurrogate(cChar)) {
             // Move on to the next char (low surrogate)

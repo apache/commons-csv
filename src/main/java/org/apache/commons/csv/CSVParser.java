@@ -549,8 +549,11 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
 
     private final CSVRecordIterator csvRecordIterator;
 
-    /** Whether fields can be used as read, without trimming, null conversion or trailing delimiter handling. */
-    private final boolean useRawValues;
+    /** Whether record conversion can proceed without knowing which fields were quoted. */
+    private final boolean scanRecords;
+
+    /** Whether the raw fields from a buffer scan need trimming or null conversion. */
+    private final boolean needsValueConversion;
 
     /** Reusable values for records that need token parsing, including any fields already read from the buffer. */
     private final List<String> recordList = new ArrayList<>();
@@ -582,12 +585,14 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
      */
     @SuppressWarnings("resource") // Lexer manages ExtendedBufferedReader.
     private CSVParser(final Builder builder) throws IOException {
-        this.format = (builder.format != null ? builder.format : CSVFormat.DEFAULT).copy();
+        // Builder.setFormat already copied the immutable format.
+        this.format = builder.format != null ? builder.format : CSVFormat.DEFAULT;
         final boolean readerOwned = builder.isReaderOwned();
         final Reader reader = builder.getReader();
         try {
             this.lexer = new Lexer(format, new ExtendedBufferedReader(reader, builder.getCharset(), builder.trackBytes));
-            useRawValues = !format.getTrim() && !format.getTrailingDelimiter() && format.getNullString() == null && !isStrictQuoteMode();
+            scanRecords = !format.getTrailingDelimiter() && !isStrictQuoteMode();
+            needsValueConversion = format.getTrim() || format.getNullString() != null;
             this.csvRecordIterator = new CSVRecordIterator();
             this.headers = createHeaders();
             this.byteOffset = builder.byteOffset != -1 ? builder.byteOffset : builder.characterOffset;
@@ -668,7 +673,7 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
         if (lastRecord && input.isEmpty() && format.getTrailingDelimiter() && !reusableToken.isQuoted) {
             return;
         }
-        recordList.add(handleNull(input));
+        recordList.add(handleNull(input, reusableToken.isQuoted, reusableToken.isEscaped));
     }
 
     /**
@@ -680,6 +685,24 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
     @Override
     public void close() throws IOException {
         lexer.close();
+    }
+
+    /**
+     * Converts the raw fields from a complete record or the buffered prefix of an incomplete record.
+     * The lexer only scans fields that need no unescaping, and the parser excludes formats where quoting affects conversion.
+     *
+     * @param values The complete record, or {@code null} if the fields are in {@link #recordList}.
+     */
+    private void convertBufferedValues(final String[] values) {
+        if (values != null) {
+            for (int i = 0; i < values.length; i++) {
+                values[i] = handleNull(format.trim(values[i]), false, false);
+            }
+        } else {
+            for (int i = 0; i < recordList.size(); i++) {
+                recordList.set(i, handleNull(format.trim(recordList.get(i)), false, false));
+            }
+        }
     }
 
     private Map<String, Integer> createEmptyHeaderMap() {
@@ -889,14 +912,14 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
     }
 
     /**
-     * Handles whether the input is parsed as null
+     * Converts a null marker according to the format's quoting and escaping rules.
      *
-     * @param input
-     *           the cell data to further processed
-     * @return null if input is parsed as null, or input itself if the input isn't parsed as null
+     * @param input The field value after any trimming.
+     * @param isQuoted Whether the field was quoted.
+     * @param isEscaped Whether the lexer translated an escape sequence.
+     * @return {@code null} for a null marker, or the input otherwise.
      */
-    private String handleNull(final String input) {
-        final boolean isQuoted = reusableToken.isQuoted;
+    private String handleNull(final String input, final boolean isQuoted, final boolean isEscaped) {
         final String nullString = format.getNullString();
         final boolean strictQuoteMode = isStrictQuoteMode();
         if (input.equals(nullString)) {
@@ -904,7 +927,7 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
             // string without escaping it (it may be quoted, but never escaped), so an escaped "\N" for nullString
             // "\N" can only have come from a field whose value really is "\N".
             // nullString = NULL(String), distinguish between "NULL" and NULL in ALL_NON_NULL or NON_NUMERIC quote mode
-            return reusableToken.isEscaped || strictQuoteMode && isQuoted ? input : null;
+            return isEscaped || strictQuoteMode && isQuoted ? input : null;
         }
         // don't set nullString, distinguish between "" and ,, (absent values) in All_NON_NULL or NON_NUMERIC quote mode
         return strictQuoteMode && nullString == null && input.isEmpty() && !isQuoted ? null : input;
@@ -996,8 +1019,11 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
         recordList.clear();
         final long startCharPosition = lexer.getCharacterPosition() + characterOffset;
         final long startBytePosition = lexer.getBytesRead() + byteOffset;
-        if (useRawValues) {
+        if (scanRecords) {
             final String[] values = lexer.readBufferedRecord(recordList);
+            if (needsValueConversion) {
+                convertBufferedValues(values);
+            }
             if (values != null) {
                 return new CSVRecord(this, values, null, ++recordNumber, startCharPosition, startBytePosition);
             }

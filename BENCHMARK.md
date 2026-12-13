@@ -42,16 +42,19 @@ mvn test -Pbenchmark-parser -Dbenchmark="CSVParserBenchmark.parse -p dataset=mix
 
 | Parameter | Default | Other values |
 | --- | --- | --- |
-| `dataset` | `cities,quoted` | `full`, `small`, `short`, `wide`, `wideMultiline`, `variable`, `long`, `mixed`, `escaped` |
-| `source` | `string` (StringReader) | `utf8` (in-memory bytes), `file` (temporary UTF-8 file) |
+| `dataset` | `cities,quoted` | `trim`, `nulls`, `full`, `small`, `short`, `wide`, `wideMultiline`, `variable`, `long`, `mixed`, `escaped` |
+| `source` | `string` (StringReader) | `utf8`, `latin1`, `utf16` (in-memory bytes), `file` (temporary UTF-8 file) |
 | `trackBytes` | `false,true` | Select either value to isolate one mode. |
 
 The city datasets use the first 100,000 rows of the bundled city fixture including the header.
+`trim` enables field trimming and `nulls` treats empty city fields as null.
 `quoted` wraps every field in quotes. `full` reads all 2,797,246 rows. `small` has one row, `wide`
 has 5,000 rows of 256 fields each, and `wideMultiline` replaces the last field of each wide row
 with a quoted field containing a CRLF. `long` has 256 rows with a 16,384-character field.
 The other datasets have 100,000 rows each. They cover short fields, changing column counts,
 multiline quoted Unicode data, and escaped multi-character delimiters.
+The `latin1` source requires input representable in ISO-8859-1, which excludes `mixed`.
+Byte tracking uses the source encoding and assumes UTF-8 for a StringReader.
 
 Compare results on the same machine and JDK with the same heap and inputs. Divide the dataset's
 row count by the time per operation in seconds for records per second. Divide `gc.alloc.rate.norm`
