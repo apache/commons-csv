@@ -38,16 +38,26 @@ mvn test -Pbenchmark-parser -Dbenchmark="CSVParserBenchmark.parse -p dataset=cit
 
 # Compare input sources and report allocation with the GC profiler.
 mvn test -Pbenchmark-parser -Dbenchmark="CSVParserBenchmark.parse -p dataset=mixed -p source=string,utf8,file -prof gc"
+
+# Vary the position and frequency of escaped commas.
+mvn test -Pbenchmark-parser -Dbenchmark="CSVParserBenchmark.parse -p dataset=escapeFirst,escapeLast,escapeSparse,denseEscape,longEscape -p trackBytes=false"
 ```
 
 | Parameter | Default | Other values |
 | --- | --- | --- |
-| `dataset` | `cities,quoted` | `trim`, `nulls`, `full`, `small`, `short`, `wide`, `wideMultiline`, `variable`, `long`, `mixed`, `escaped` |
+| `dataset` | `cities,quoted` | `trim`, `nulls`, `escape`, `spaces`, `padded`, `escapeFirst`, `escapeLast`, `escapeSparse`, `denseEscape`, `longEscape`, `quoteEscape`, `full`, `small`, `short`, `wide`, `wideMultiline`, `variable`, `long`, `mixed`, `escaped` |
 | `source` | `string` (StringReader) | `utf8`, `latin1`, `utf16` (in-memory bytes), `file` (temporary UTF-8 file) |
 | `trackBytes` | `false,true` | Select either value to isolate one mode. |
 
 The city datasets use the first 100,000 rows of the bundled city fixture including the header.
 `trim` enables field trimming and `nulls` treats empty city fields as null.
+`escape` enables backslash escaping on the city data and `spaces` enables ignoring surrounding spaces.
+These inputs measure the cost of enabling the options when few fields need special handling.
+`padded` adds surrounding spaces to synthetic fields. `escapeFirst` and `escapeLast` put an escaped comma
+in the first or last field of each synthetic row. `escapeSparse` puts one in the first field of every tenth row.
+`denseEscape` puts an escaped comma in all five fields of each row. `longEscape` places one after 1,024
+characters in the first field of each of 4,096 rows. `quoteEscape` uses double quotes for both quoting
+and escaping, with five quoted fields per row.
 `quoted` wraps every field in quotes. `full` reads all 2,797,246 rows. `small` has one row, `wide`
 has 5,000 rows of 256 fields each, and `wideMultiline` replaces the last field of each wide row
 with a quoted field containing a CRLF. `long` has 256 rows with a 16,384-character field.
