@@ -19,6 +19,7 @@
 
 package org.apache.commons.csv;
 
+import static org.apache.commons.csv.Token.Type.COMMENT;
 import static org.apache.commons.csv.Token.Type.TOKEN;
 
 import java.io.Closeable;
@@ -55,7 +56,6 @@ import org.apache.commons.io.build.AbstractOrigin.PathOrigin;
 import org.apache.commons.io.build.AbstractOrigin.URIOrigin;
 import org.apache.commons.io.build.AbstractStreamBuilder;
 import org.apache.commons.io.function.IOSupplier;
-import org.apache.commons.io.function.Uncheck;
 
 /**
  * Parses CSV files according to the specified format.
@@ -265,21 +265,24 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
         private long recordCount;
 
         /**
-         * Gets the next record or null at the end of stream or max rows read.
+         * Gets the next record if the row limit allows it.
          *
-         * @throws IOException  on parse error or input read-failure
-         * @throws CSVException on invalid input.
-         * @return The next record, or {@code null} if the end of the stream has been reached.
+         * @return The next record, or {@code null} at the end of the stream or the row limit.
+         * @throws UncheckedIOException If reading or parsing fails.
          */
         private CSVRecord getNextRecord() {
-            CSVRecord record = null;
-            if (format.useRow(recordCount + 1)) {
-                record = Uncheck.get(CSVParser.this::nextRecord);
+            if (!format.useRow(recordCount + 1)) {
+                return null;
+            }
+            try {
+                final CSVRecord record = nextRecord();
                 if (record != null) {
                     recordCount++;
                 }
+                return record;
+            } catch (final IOException e) {
+                throw new UncheckedIOException(e);
             }
-            return record;
         }
 
         @Override
@@ -549,7 +552,7 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
     /** Whether fields can be used as read, without trimming, null conversion or trailing delimiter handling. */
     private final boolean useRawValues;
 
-    /** A record buffer for getRecord(). Grows as necessary and is reused. */
+    /** Reusable values for records that need token parsing, including any fields already read from the buffer. */
     private final List<String> recordList = new ArrayList<>();
 
     /**
@@ -960,8 +963,7 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
      * Returns the record iterator.
      *
      * <p>
-     * An {@link IOException} caught during the iteration is re-thrown as an
-     * {@link IllegalStateException}.
+     * An {@link IOException} caught during iteration is rethrown as an {@link UncheckedIOException}.
      * </p>
      * <p>
      * If the parser is closed, the iterator will not yield any more records.
@@ -986,9 +988,9 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
     /**
      * Parses the next record from the current point in the stream.
      *
-     * @return The record as an array of values, or {@code null} if the end of the stream has been reached.
-     * @throws IOException  on parse error or input read-failure.
-     * @throws CSVException on invalid CSV input data.
+     * @return The next record, or {@code null} at the end of the stream.
+     * @throws IOException If reading fails.
+     * @throws CSVException If the input is invalid.
      */
     CSVRecord nextRecord() throws IOException {
         recordList.clear();
@@ -1000,7 +1002,7 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
                 return new CSVRecord(this, values, null, ++recordNumber, startCharPosition, startBytePosition);
             }
         }
-        StringBuilder sb = null;
+        StringBuilder commentBuffer = null;
         do {
             reusableToken.reset();
             lexer.nextToken(reusableToken);
@@ -1014,30 +1016,29 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
             case EOF:
                 if (reusableToken.isReady) {
                     addRecordValue(true);
-                } else if (sb != null) {
-                    trailerComment = sb.toString();
+                } else if (commentBuffer != null) {
+                    trailerComment = commentBuffer.toString();
                 }
                 break;
             case INVALID:
                 throw new CSVException("(line %,d) invalid parse sequence", getCurrentLineNumber());
-            case COMMENT: // Ignored currently
-                if (sb == null) { // first comment for this record
-                    sb = new StringBuilder();
+            case COMMENT:
+                if (commentBuffer == null) {
+                    commentBuffer = new StringBuilder();
                 } else {
-                    sb.append(Constants.LF);
+                    commentBuffer.append(Constants.LF);
                 }
-                sb.append(reusableToken.content);
-                reusableToken.type = TOKEN; // Read another token
+                commentBuffer.append(reusableToken.content);
                 break;
             default:
                 throw new CSVException("Unexpected Token type: %s", reusableToken.type);
             }
-        } while (reusableToken.type == TOKEN);
+        } while (reusableToken.type == TOKEN || reusableToken.type == COMMENT);
         if (recordList.isEmpty()) {
             return null;
         }
-        return new CSVRecord(this, recordList.toArray(Constants.EMPTY_STRING_ARRAY), Objects.toString(sb, null), ++recordNumber, startCharPosition,
-                startBytePosition);
+        return new CSVRecord(this, recordList.toArray(Constants.EMPTY_STRING_ARRAY), Objects.toString(commentBuffer, null), ++recordNumber,
+                startCharPosition, startBytePosition);
     }
 
     /**
