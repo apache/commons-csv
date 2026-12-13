@@ -257,22 +257,32 @@ public final class CSVRecord implements Serializable, Iterable<String> {
     }
 
     /**
-     * Tests whether a column with a given index has a value.
+     * Tests whether this record contains a field at the given index.
      *
-     * @param index
-     *         a column index (0-based).
-     * @return whether a column with a given index has a value.
+     * <p>
+     * This method returns {@code true} even if the field value is {@code null}. To test for a non-null value, use {@code isSet(index) && get(index) != null}.
+     * </p>
+     *
+     * @param index The zero-based column index.
+     * @return {@code true} if the index is within the bounds of this record, {@code false} otherwise.
+     * @see CSVFormat#getNullString()
      */
     public boolean isSet(final int index) {
         return 0 <= index && index < values.length;
     }
 
     /**
-     * Tests whether a given column is mapped and has a value.
+     * Tests whether the given column name maps to a field in this record.
      *
-     * @param name
-     *            the name of the column to be retrieved.
-     * @return whether a given column is mapped and has a value.
+     * <p>
+     * A column name can be {@linkplain #isMapped(String) mapped} even if this record is too short to contain the field.
+     * If the field is present, this method returns {@code true} even if its value is {@code null}. To test for a non-null value, use
+     * {@code isSet(name) && get(name) != null}.
+     * </p>
+     *
+     * @param name The column name.
+     * @return {@code true} if the name is mapped and the field is present, {@code false} otherwise.
+     * @see CSVFormat#getNullString()
      */
     public boolean isSet(final String name) {
         return isMapped(name) && getHeaderMapRaw().get(name).intValue() < values.length; // Explicit unboxing is intentional

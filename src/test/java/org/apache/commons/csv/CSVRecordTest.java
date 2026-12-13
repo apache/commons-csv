@@ -297,6 +297,17 @@ class CSVRecordTest {
     }
 
     @Test
+    void testIsSetNullValue() throws IOException {
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setHeader("A", "B").setNullString("NULL").get();
+        try (CSVParser parser = CSVParser.parse("x,NULL", format)) {
+            final CSVRecord rec = parser.iterator().next();
+            assertNull(rec.get("B"));
+            assertTrue(rec.isSet("B"));
+            assertTrue(rec.isSet(1));
+        }
+    }
+
+    @Test
     void testIsSetString() {
         assertFalse(record.isSet("first"));
         assertTrue(recordWithHeader.isSet(EnumHeader.FIRST.name()));
