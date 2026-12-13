@@ -23,6 +23,8 @@ import static org.apache.commons.io.IOUtils.EOF;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.util.Arrays;
+import java.util.List;
 
 import org.apache.commons.io.IOUtils;
 
@@ -47,6 +49,9 @@ final class Lexer implements Closeable {
 
     /** Whether complete fields can be copied directly out of the reader buffer. */
     private final boolean scanBuffer;
+
+    /** Reusable indexes of field terminators in a single buffered record. */
+    private int[] fieldEnds = new int[16];
 
     /** The buffered reader. */
     private final ExtendedBufferedReader reader;
@@ -125,6 +130,34 @@ final class Lexer implements Closeable {
     @Override
     public void close() throws IOException {
         reader.close();
+    }
+
+    /**
+     * Finds the terminator of a field that needs no unescaping. A closing quote must be followed directly by a separator or line break.
+     *
+     * @param buffer The current reader buffer.
+     * @param start The first character to scan, after any opening quote.
+     * @param limit The exclusive end of the buffered input.
+     * @param quoted Whether the field starts with a quote.
+     * @param separator The single-character delimiter.
+     * @return The terminator index, {@code limit} if the field text fills the buffer, or -1 if the quote needs further processing.
+     */
+    private int findTerminator(final char[] buffer, final int start, final int limit, final boolean quoted, final char separator) {
+        final int stop = quoted ? quoteChar : separator;
+        int end = start;
+        while (end < limit && buffer[end] != stop && buffer[end] != Constants.CR && buffer[end] != Constants.LF) {
+            end++;
+        }
+        if (quoted && end < limit) {
+            if (buffer[end] != quoteChar || end + 1 == limit) {
+                return -1;
+            }
+            final char following = buffer[++end];
+            if (following != separator && following != Constants.CR && following != Constants.LF) {
+                return -1;
+            }
+        }
+        return end;
     }
 
     /**
@@ -354,8 +387,8 @@ final class Lexer implements Closeable {
     }
 
     /**
-     * Scans a complete field in the current buffer. On a split field, embedded newline, doubled quote or trailing text, leave the reader untouched
-     * so that the regular parsing loop can handle it.
+     * Scans a field in the current buffer. For a split field, keep the text already scanned and resume parsing at the next buffer.
+     * Leave embedded newlines, doubled quotes and trailing text to the regular parsing loop.
      *
      * @param token The token to fill.
      * @param first The first character, already consumed by {@link #nextToken(Token)}.
@@ -368,27 +401,23 @@ final class Lexer implements Closeable {
         final int limit = reader.getBufferLimit();
         final boolean quoted = isQuoteChar(first);
         final char separator = delimiter[0];
-        final int stop = quoted ? quoteChar : separator;
-        int end = next;
-        while (end < limit && buffer[end] != stop && buffer[end] != Constants.CR && buffer[end] != Constants.LF) {
-            end++;
-        }
-        if (end == limit) {
+        final int terminator = findTerminator(buffer, next, limit, quoted, separator);
+        if (terminator < 0) {
             return false;
-        }
-        int terminator = end;
-        if (quoted) {
-            terminator++;
-            if (buffer[end] != quoteChar || terminator == limit) {
-                return false;
-            }
-            final char following = buffer[terminator];
-            if (following != separator && following != Constants.CR && following != Constants.LF) {
-                return false;
-            }
         }
         // No lookahead since reading the first character. Include it unless it was the opening quote.
         final int start = quoted ? next : next - 1;
+        if (terminator == limit) {
+            token.buffer.append(buffer, start, limit - start);
+            reader.consume(limit - next);
+            if (quoted) {
+                parseEncapsulatedToken(token);
+            } else {
+                parseSimpleToken(token, reader.read());
+            }
+            return true;
+        }
+        final int end = quoted ? terminator - 1 : terminator;
         token.content = start == end ? "" : new String(buffer, start, end - start);
         token.isQuoted = quoted;
         reader.consume(terminator - next);
@@ -529,6 +558,70 @@ final class Lexer implements Closeable {
         }
 
         return token;
+    }
+
+    /**
+     * Reads as many complete fields as possible from the current buffer. If the record ends here, allocate its exact-sized array. Otherwise, save
+     * the completed fields so token parsing can resume at the first field that spans buffers or needs special handling.
+     *
+     * @param prefix Receives the completed fields only when the record needs further parsing.
+     * @return A new array of field values for a complete record, or null to continue with {@link #nextToken(Token)}.
+     * @throws IOException If reading the line ending fails or a character cannot be encoded.
+     */
+    String[] readBufferedRecord(final List<String> prefix) throws IOException {
+        if (!scanBuffer) {
+            return null;
+        }
+        final char[] buffer = reader.getBuffer();
+        final int limit = reader.getBufferLimit();
+        final int next = reader.getBufferPosition();
+        if (next == limit || buffer[next] == commentStart || buffer[next] == Constants.CR || buffer[next] == Constants.LF) {
+            return null;
+        }
+        final char separator = delimiter[0];
+        int count = 0;
+        int start = next;
+        while (start < limit) {
+            final boolean quoted = isQuoteChar(buffer[start]);
+            final int end = findTerminator(buffer, quoted ? start + 1 : start, limit, quoted, separator);
+            if (end < 0 || end == limit) {
+                break;
+            }
+            if (count == fieldEnds.length) {
+                fieldEnds = Arrays.copyOf(fieldEnds, count * 2);
+            }
+            fieldEnds[count++] = end;
+            if (buffer[end] != separator) {
+                break;
+            }
+            start = end + 1;
+        }
+        if (count == 0) {
+            return null;
+        }
+        final int last = fieldEnds[count - 1];
+        final boolean complete = buffer[last] != separator;
+        final String[] values = complete ? new String[count] : null;
+        int pos = next;
+        for (int i = 0; i < count; i++) {
+            final int stop = fieldEnds[i];
+            final int skip = isQuoteChar(buffer[pos]) ? 1 : 0;
+            final int length = stop - pos - 2 * skip;
+            final String value = length == 0 ? "" : new String(buffer, pos + skip, length);
+            if (values != null) {
+                values[i] = value;
+            } else {
+                prefix.add(value);
+            }
+            pos = stop + 1;
+        }
+        reader.consume(last - next);
+        final int terminator = reader.read();
+        isLastTokenDelimiter = !complete;
+        if (complete) {
+            readEndOfLine(terminator);
+        }
+        return values;
     }
 
     /**

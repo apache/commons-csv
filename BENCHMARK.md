@@ -42,13 +42,14 @@ mvn test -Pbenchmark-parser -Dbenchmark="CSVParserBenchmark.parse -p dataset=mix
 
 | Parameter | Default | Other values |
 | --- | --- | --- |
-| `dataset` | `cities,quoted` | `full`, `small`, `short`, `wide`, `variable`, `long`, `mixed`, `escaped` |
+| `dataset` | `cities,quoted` | `full`, `small`, `short`, `wide`, `wideMultiline`, `variable`, `long`, `mixed`, `escaped` |
 | `source` | `string` (StringReader) | `utf8` (in-memory bytes), `file` (temporary UTF-8 file) |
 | `trackBytes` | `false,true` | Select either value to isolate one mode. |
 
 The city datasets use the first 100,000 rows of the bundled city fixture including the header.
 `quoted` wraps every field in quotes. `full` reads all 2,797,246 rows. `small` has one row, `wide`
-has 5,000 rows of 256 fields each, and `long` has 256 rows with a 16,384-character field.
+has 5,000 rows of 256 fields each, and `wideMultiline` replaces the last field of each wide row
+with a quoted field containing a CRLF. `long` has 256 rows with a 16,384-character field.
 The other datasets have 100,000 rows each. They cover short fields, changing column counts,
 multiline quoted Unicode data, and escaped multi-character delimiters.
 
