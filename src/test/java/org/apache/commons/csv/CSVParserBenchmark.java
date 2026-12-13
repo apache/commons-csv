@@ -189,6 +189,10 @@ public class CSVParserBenchmark {
             rows = 5_000;
             data = StringUtils.repeat(StringUtils.repeat("abc,", 255) + "end\n", rows);
             break;
+        case "wideMultiline":
+            rows = 5_000;
+            data = StringUtils.repeat(StringUtils.repeat("abc,", 255) + "\"one\r\ntwo\"\n", rows);
+            break;
         case "variable":
             data = StringUtils.repeat("1,2\n3,4,5,6,7,8,9\n", rows / 2);
             break;

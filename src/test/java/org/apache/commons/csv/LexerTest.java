@@ -28,13 +28,18 @@ import static org.apache.commons.csv.Token.Type.COMMENT;
 import static org.apache.commons.csv.Token.Type.EOF;
 import static org.apache.commons.csv.Token.Type.EORECORD;
 import static org.apache.commons.csv.Token.Type.TOKEN;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.StringReader;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -135,6 +140,27 @@ class LexerTest {
             assertTrue(token.isReady);
             assertEquals(Constants.CRLF, lexer.getFirstEol());
             assertEquals(3, lexer.getCurrentLineNumber());
+        }
+    }
+
+    @Test
+    void testBufferedRecordResumesAtFirstIncompleteField() throws IOException {
+        final String rows = "first\n,\"a,b\",c,\r\n";
+        final List<String> prefix = new ArrayList<>();
+        try (Lexer lexer = createLexer(rows + "d,\"e\"\"f\",g\nh,i", CSVFormat.DEFAULT)) {
+            assertNextToken(EORECORD, "first", lexer);
+            assertArrayEquals(new String[] { "", "a,b", "c", "" }, lexer.readBufferedRecord(prefix));
+            assertTrue(prefix.isEmpty());
+            assertNull(lexer.readBufferedRecord(prefix));
+            assertEquals(Collections.singletonList("d"), prefix);
+            assertEquals(rows.length() + 2, lexer.getCharacterPosition());
+            assertEquals(3, lexer.getCurrentLineNumber());
+            assertNextToken(TOKEN, "e\"f", lexer);
+            assertNextToken(EORECORD, "g", lexer);
+            prefix.clear();
+            assertNull(lexer.readBufferedRecord(prefix));
+            assertEquals(Collections.singletonList("h"), prefix);
+            assertNextToken(EOF, "i", lexer);
         }
     }
 

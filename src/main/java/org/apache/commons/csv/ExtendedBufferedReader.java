@@ -146,7 +146,7 @@ final class ExtendedBufferedReader extends UnsynchronizedReader {
      */
     void consume(final int count) throws CharacterCodingException {
         if (count > 0) {
-            if (utf8 || encoder != null) {
+            if (encoder != null || utf8 && !isAscii(next, next + count)) {
                 final int end = next + count;
                 while (next < end) {
                     final char current = buffer[next++];
@@ -155,6 +155,9 @@ final class ExtendedBufferedReader extends UnsynchronizedReader {
                     position++;
                 }
             } else {
+                if (utf8) {
+                    bytesRead += count;
+                }
                 next += count;
                 position += count;
                 lastChar = buffer[next - 1];
@@ -336,6 +339,22 @@ final class ExtendedBufferedReader extends UnsynchronizedReader {
      */
     long getPosition() {
         return this.position;
+    }
+
+    /**
+     * Tests whether a buffered range contains only ASCII characters, each of which takes one byte in UTF-8.
+     *
+     * @param start The first buffer index.
+     * @param end The exclusive end index.
+     * @return Whether all characters are ASCII.
+     */
+    private boolean isAscii(final int start, final int end) {
+        for (int i = start; i < end; i++) {
+            if (buffer[i] >= 0x80) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override

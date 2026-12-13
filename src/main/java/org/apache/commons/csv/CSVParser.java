@@ -546,6 +546,9 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
 
     private final CSVRecordIterator csvRecordIterator;
 
+    /** Whether fields can be used as read, without trimming, null conversion or trailing delimiter handling. */
+    private final boolean useRawValues;
+
     /** A record buffer for getRecord(). Grows as necessary and is reused. */
     private final List<String> recordList = new ArrayList<>();
 
@@ -581,6 +584,7 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
         final Reader reader = builder.getReader();
         try {
             this.lexer = new Lexer(format, new ExtendedBufferedReader(reader, builder.getCharset(), builder.trackBytes));
+            useRawValues = !format.getTrim() && !format.getTrailingDelimiter() && format.getNullString() == null && !isStrictQuoteMode();
             this.csvRecordIterator = new CSVRecordIterator();
             this.headers = createHeaders();
             this.byteOffset = builder.byteOffset != -1 ? builder.byteOffset : builder.characterOffset;
@@ -987,11 +991,16 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
      * @throws CSVException on invalid CSV input data.
      */
     CSVRecord nextRecord() throws IOException {
-        CSVRecord result = null;
         recordList.clear();
-        StringBuilder sb = null;
         final long startCharPosition = lexer.getCharacterPosition() + characterOffset;
         final long startBytePosition = lexer.getBytesRead() + byteOffset;
+        if (useRawValues) {
+            final String[] values = lexer.readBufferedRecord(recordList);
+            if (values != null) {
+                return new CSVRecord(this, values, null, ++recordNumber, startCharPosition, startBytePosition);
+            }
+        }
+        StringBuilder sb = null;
         do {
             reusableToken.reset();
             lexer.nextToken(reusableToken);
@@ -1024,12 +1033,11 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
                 throw new CSVException("Unexpected Token type: %s", reusableToken.type);
             }
         } while (reusableToken.type == TOKEN);
-        if (!recordList.isEmpty()) {
-            recordNumber++;
-            result = new CSVRecord(this, recordList.toArray(Constants.EMPTY_STRING_ARRAY), Objects.toString(sb, null), recordNumber, startCharPosition,
-                    startBytePosition);
+        if (recordList.isEmpty()) {
+            return null;
         }
-        return result;
+        return new CSVRecord(this, recordList.toArray(Constants.EMPTY_STRING_ARRAY), Objects.toString(sb, null), ++recordNumber, startCharPosition,
+                startBytePosition);
     }
 
     /**
