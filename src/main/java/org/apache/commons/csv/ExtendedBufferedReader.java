@@ -104,6 +104,12 @@ final class ExtendedBufferedReader extends UnsynchronizedReader {
     /** Encoded byte lengths for Latin-1 characters on the encoder path. Zero denotes an uncached length. */
     private final int[] encodedLengths;
 
+    /** Exclusive upper bound for characters with the same encoded width, or zero if the encoder must check each character. */
+    private final int fixedWidthLimit;
+
+    /** Number of bytes per character below {@link #fixedWidthLimit}. */
+    private final int fixedWidth;
+
     /**
      * Constructs a new instance using the default buffer size.
      */
@@ -124,6 +130,17 @@ final class ExtendedBufferedReader extends UnsynchronizedReader {
         encoder = charset != null && trackBytes && !utf8 ? charset.newEncoder() : null;
         bomLength = encoder != null ? measureBomLength(encoder) : 0;
         encodedLengths = encoder == null ? null : new int[256];
+        if (utf8 || charset == StandardCharsets.ISO_8859_1) {
+            fixedWidthLimit = utf8 ? 0x80 : 0x100;
+            fixedWidth = 1;
+        } else if (charset == StandardCharsets.UTF_16 || charset == StandardCharsets.UTF_16LE || charset == StandardCharsets.UTF_16BE) {
+            // Leave surrogate handling and validation to the character-by-character path.
+            fixedWidthLimit = Character.MIN_SURROGATE;
+            fixedWidth = 2;
+        } else {
+            fixedWidthLimit = 0;
+            fixedWidth = 0;
+        }
     }
 
     /**
@@ -153,21 +170,41 @@ final class ExtendedBufferedReader extends UnsynchronizedReader {
             return;
         }
         final int end = next + count;
-        if (encoder != null || utf8 && !isAscii(next, end)) {
-            while (next < end) {
-                final char current = buffer[next++];
-                bytesRead += getEncodedCharLength(current);
-                lastChar = current;
-                position++;
+        if (utf8 || encoder != null) {
+            if (fixedWidthLimit == 0 || !hasFixedWidth(next, end)) {
+                while (next < end) {
+                    final char current = buffer[next++];
+                    bytesRead += getEncodedCharLength(current);
+                    lastChar = current;
+                    position++;
+                }
+                return;
             }
-            return;
-        }
-        if (utf8) {
-            bytesRead += count;
+            bytesRead += (long) count * fixedWidth;
         }
         next = end;
         position += count;
         lastChar = buffer[end - 1];
+    }
+
+    /**
+     * Matches a single escaped delimiter without advancing past an encoding error.
+     *
+     * @param delimiter The character to match.
+     * @return Whether the delimiter was consumed.
+     * @throws IOException If reading or encoding fails.
+     */
+    boolean consumeDelimiter(final char delimiter) throws IOException {
+        if (next == limit && !fill(1) || buffer[next] != delimiter) {
+            return false;
+        }
+        if (utf8 || encoder != null) {
+            bytesRead += getEncodedCharLength(delimiter);
+        }
+        next++;
+        position++;
+        lastChar = delimiter;
+        return true;
     }
 
     /**
@@ -388,15 +425,15 @@ final class ExtendedBufferedReader extends UnsynchronizedReader {
     }
 
     /**
-     * Tests whether a buffered range contains only ASCII characters, each of which takes one byte in UTF-8.
+     * Tests whether a buffered range can be counted using the same byte width for every character.
      *
      * @param start The first buffer index.
      * @param end The exclusive end index.
-     * @return Whether all characters are ASCII.
+     * @return Whether all characters have the expected width.
      */
-    private boolean isAscii(final int start, final int end) {
+    private boolean hasFixedWidth(final int start, final int end) {
         for (int i = start; i < end; i++) {
-            if (buffer[i] >= 0x80) {
+            if (buffer[i] >= fixedWidthLimit) {
                 return false;
             }
         }

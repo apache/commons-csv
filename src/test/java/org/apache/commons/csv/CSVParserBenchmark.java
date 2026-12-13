@@ -191,6 +191,43 @@ public class CSVParserBenchmark {
             format = format.builder().setNullString("").get();
             loadCities(rows);
             break;
+        case "escape":
+            format = format.builder().setEscape('\\').get();
+            loadCities(rows);
+            break;
+        case "spaces":
+            format = format.builder().setIgnoreSurroundingSpaces(true).get();
+            loadCities(rows);
+            break;
+        case "padded":
+            format = format.builder().setIgnoreSurroundingSpaces(true).get();
+            data = StringUtils.repeat("  abc  ,  def ,  ghi  ,xyz  j  \n", rows);
+            break;
+        case "escapeFirst":
+            format = format.builder().setEscape('\\').get();
+            data = StringUtils.repeat("ab\\,cd,ef,gh,ij,kl\n", rows);
+            break;
+        case "escapeLast":
+            format = format.builder().setEscape('\\').get();
+            data = StringUtils.repeat("abc,def,ghi,xyz,j\\,k\n", rows);
+            break;
+        case "escapeSparse":
+            format = format.builder().setEscape('\\').get();
+            data = StringUtils.repeat(StringUtils.repeat("abc,def,ghi,xyz,jk\n", 9) + "ab\\,cd,ef,gh,ij,kl\n", rows / 10);
+            break;
+        case "quoteEscape":
+            format = format.builder().setEscape('"').get();
+            data = StringUtils.repeat("\"abc\",\"def\",\"ghi\",\"jkl\",\"xyz\"\n", rows);
+            break;
+        case "denseEscape":
+            format = format.builder().setEscape('!').get();
+            data = StringUtils.repeat("a!,b,c!,d,e!,f,g!,h,i!,j\n", rows);
+            break;
+        case "longEscape":
+            format = format.builder().setEscape('!').get();
+            rows = 4_096;
+            data = StringUtils.repeat(StringUtils.repeat('x', 1_024) + "!,x,end\n", rows);
+            break;
         case "small":
             rows = 1;
             data = "a,b,c";

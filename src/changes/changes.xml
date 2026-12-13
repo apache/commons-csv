@@ -95,6 +95,7 @@
       <action type="fix" dev="ggregory" due-to="Sergi Parpal, Gary Gregory">[javadoc] CSVPrinter.printRecords prints each simple object as a record- #650⁠.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Improve CSVParser throughput. In a JMH benchmark parsing 100,000 city records from a StringReader on OpenJDK 21, throughput reached 3.59x the rate at commit e6801f29 by default and 9.96x with UTF-8 byte tracking enabled.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Correct the CSVParser.iterator() Javadoc to state that the iterator wraps IOException in UncheckedIOException.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Speed up CSVParser when processing escapes or ignoring surrounding spaces, and when tracking byte positions in ISO-8859-1 and UTF-16 input.</action>
       <!-- ADD -->
       <action type="add" dev="ggregory" due-to="Gary Gregory, Indy, Sylvia van Os" issue="CSV-307">Add an "Android Compatibility" section to the web site.</action>
       <action type="add" dev="ggregory" due-to="Ruiqi Dong, Gary Gregory" issue="CSV-325">Add CSVParser.Builder.setByteOffset(long) (#604).</action>

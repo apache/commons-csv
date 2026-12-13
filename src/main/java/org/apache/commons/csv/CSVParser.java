@@ -1028,6 +1028,18 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
                 return new CSVRecord(this, values, null, ++recordNumber, startCharPosition, startBytePosition);
             }
         }
+        return nextRecordFromTokens(startCharPosition, startBytePosition);
+    }
+
+    /**
+     * Parses a record one token at a time, keeping any fields already collected by the buffered record scan.
+     *
+     * @param startCharPosition Character position before the record scan.
+     * @param startBytePosition Byte position before the record scan.
+     * @return The next record, or {@code null} at the end of the stream.
+     * @throws IOException If reading or parsing fails.
+     */
+    private CSVRecord nextRecordFromTokens(final long startCharPosition, final long startBytePosition) throws IOException {
         StringBuilder commentBuffer = null;
         do {
             reusableToken.reset();
