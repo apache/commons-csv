@@ -31,7 +31,9 @@ import org.junit.jupiter.api.Test;
 class JiraCsv196Test {
 
     private Reader getTestInput(final String path) {
-        return new InputStreamReader(ClassLoader.getSystemClassLoader().getResourceAsStream(path));
+        // The test data is UTF-8 and the asserted byte positions are UTF-8 byte counts,
+        // so decode with UTF-8 regardless of the platform default charset.
+        return new InputStreamReader(ClassLoader.getSystemClassLoader().getResourceAsStream(path), StandardCharsets.UTF_8);
     }
 
     @Test

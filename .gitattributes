@@ -14,3 +14,8 @@
 #   limitations under the License.
 
 * text=auto
+
+# Test data with embedded line breaks inside quoted values and byte-position assertions
+# must keep LF line endings on every platform, or the tests that read them fail.
+src/test/resources/org/apache/commons/csv/CSV-141/csv-141.csv text eol=lf
+src/test/resources/org/apache/commons/csv/CSV-196/*.csv text eol=lf
