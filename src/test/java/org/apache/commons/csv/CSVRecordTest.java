@@ -462,6 +462,15 @@ class CSVRecordTest {
     }
 
     @Test
+    void testPutInNullMapThrowsNpe() throws Exception {
+        try (CSVParser parser = CSVParser.parse("a,b", CSVFormat.DEFAULT)) {
+            final CSVRecord rec = parser.iterator().next();
+            assertThrows(NullPointerException.class, () -> rec.putIn(null));
+        }
+        assertThrows(NullPointerException.class, () -> recordWithHeader.putIn(null));
+    }
+
+    @Test
     void testToMapWithShortRecord() throws Exception {
         try (CSVParser parser = CSVParser.parse("a,b", CSVFormat.DEFAULT.withHeader("A", "B", "C"))) {
             final CSVRecord shortRec = parser.iterator().next();
