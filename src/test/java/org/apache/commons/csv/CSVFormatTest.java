@@ -240,6 +240,10 @@ class CSVFormatTest {
         assertEquals(right, left);
         assertEquals(left, right);
         assertEquals(right.hashCode(), right.hashCode());
+        final CSVFormat newFormat = CSVFormat.newFormat(',');
+        final CSVFormat rebuilt = newFormat.builder().setQuote(null).get();
+        assertEquals(newFormat, rebuilt);
+        assertEquals(newFormat.hashCode(), rebuilt.hashCode());
         assertEquals(right.hashCode(), left.hashCode());
     }
 
