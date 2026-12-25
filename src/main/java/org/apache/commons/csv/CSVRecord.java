@@ -25,6 +25,7 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -299,15 +300,20 @@ public final class CSVRecord implements Serializable, Iterable<String> {
     }
 
     /**
-     * Puts all values of this record into the given Map.
+     * Puts the mapped values of this record into the given map using header names as keys.
+     *
+     * <p>
+     * If no header mapping is available, the given map is returned unchanged.
+     * </p>
      *
      * @param <M> The map type.
-     * @param map The Map to populate.
+     * @param map The map to populate.
      * @return The given map.
      * @throws NullPointerException if the map is null.
      * @since 1.9.0
      */
     public <M extends Map<String, String>> M putIn(final M map) {
+        Objects.requireNonNull(map, "map");
         final Map<String, Integer> headerMap = getHeaderMapRaw();
         if (headerMap == null) {
             return map;

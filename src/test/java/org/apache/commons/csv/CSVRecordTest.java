@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -34,6 +35,7 @@ import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.io.StringReader;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -45,6 +47,8 @@ import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.FieldSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class CSVRecordTest {
@@ -68,6 +72,16 @@ class CSVRecordTest {
             return number;
         }
     }
+
+    /**
+     * Headers and expected mappings for a one-field record.
+     */
+    private static final Arguments[] PUT_IN_NULL_MAP_CASES = {
+        Arguments.argumentSet("No header", null, null),
+        Arguments.argumentSet("Matching header", new String[] { "A" }, Collections.singletonMap("A", 0)),
+        Arguments.argumentSet("Empty header map", new String[] { null }, Collections.emptyMap()),
+        Arguments.argumentSet("Duplicate header maps beyond the record", new String[] { "A", "A" }, Collections.singletonMap("A", 1))
+    };
 
     private Map<String, Integer> headerMap;
     private CSVRecord record;
@@ -347,6 +361,23 @@ class CSVRecordTest {
         // Test that we can compile with assignment to the same map as the param.
         final TreeMap<String, String> map2 = recordWithHeader.putIn(new TreeMap<>());
         validateMap(map2, false);
+    }
+
+    @Test
+    void testPutInMapWithNoHeader() {
+        final Map<String, String> map = Collections.singletonMap("existing", "value");
+        assertSame(map, record.putIn(map));
+    }
+
+    @ParameterizedTest
+    @FieldSource("PUT_IN_NULL_MAP_CASES")
+    void testPutInNullMap(final String[] headers, final Map<String, Integer> expectedHeaderMap) throws IOException {
+        final CSVFormat format = CSVFormat.DEFAULT.builder().setHeader(headers).setAllowMissingColumnNames(true).get();
+        try (CSVParser parser = CSVParser.parse("a", format)) {
+            assertEquals(expectedHeaderMap, parser.getHeaderMap());
+            final CSVRecord rec = parser.iterator().next();
+            assertThrows(NullPointerException.class, () -> rec.putIn(null));
+        }
     }
 
     @Test
