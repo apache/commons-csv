@@ -439,6 +439,21 @@ class CSVFormatTest {
         assertNotEquals(right.hashCode(), left.hashCode());
     }
 
+    /**
+     * Tests that explicitly setting the default null values preserves equality and the hash code.
+     */
+    @Test
+    void testEqualsNewFormatWithExplicitNullSettings() {
+        final CSVFormat format = CSVFormat.newFormat(',');
+        final CSVFormat noQuote = format.builder().setQuote(null).get();
+        final CSVFormat noNullString = format.builder().setNullString(null).get();
+
+        assertEquals(format, noQuote);
+        assertEquals(format.hashCode(), noQuote.hashCode());
+        assertEquals(format, noNullString);
+        assertEquals(format.hashCode(), noNullString.hashCode());
+    }
+
     @Test
     void testEqualsNoQuotes() {
         final CSVFormat left = CSVFormat.newFormat(',').builder().setQuote(null).get();

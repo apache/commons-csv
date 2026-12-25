@@ -99,6 +99,7 @@
       <action type="fix" dev="ggregory" due-to="Valery Salas, Gary Gregory" issue="CSV-152">Clarify in the Javadoc that CSVRecord.isSet(int) and CSVRecord.isSet(String) return true for a present field with a null value (#652).</action>
       <action type="fix" dev="ggregory" due-to="Aditya Pandey, Gary Gregory">Make CSV-141 and CSV-196 tests pass on Windows checkouts (#657).</action>
       <action type="fix" dev="ggregory" due-to="w15115, Gary Gregory">Make CSVRecord.putIn(Map) throw NullPointerException for a null map even when no values are mapped (#658).</action>
+      <action type="fix" dev="ggregory" due-to="w15115, Gary Gregory">Ensure equivalent CSVFormat instances compare equal and have the same hash code after setQuote(null) or setNullString(null) (#659).</action>
       <!-- ADD -->
       <action type="add" dev="ggregory" due-to="Gary Gregory, Indy, Sylvia van Os" issue="CSV-307">Add an "Android Compatibility" section to the web site.</action>
       <action type="add" dev="ggregory" due-to="Ruiqi Dong, Gary Gregory" issue="CSV-325">Add CSVParser.Builder.setByteOffset(long) (#604).</action>
