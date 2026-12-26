@@ -40,6 +40,34 @@
  |                                                                      |
  +======================================================================+
 --->
+# Commons CSV – Dependability Analysis
+
+Project for the **Software Dependability** course (University of Salerno).
+
+## Team
+- Ayoub (GitHub: Ayoubdh850)
+- Mahmoud (GitHub: mahmoudbenhassin)
+
+## Description
+Dependability analysis of [Apache Commons CSV](https://github.com/apache/commons-csv),
+wrapped in a small web application to upload and analyze CSV files.
+
+## Build
+Requirements: JDK 17+ and Maven 3.9+.
+
+```
+mvn clean verify
+```
+
+## Planned work
+- [x] Local build
+- [ ] CI/CD
+- [ ] Web application
+- [ ] Docker image
+- [ ] Tests, JaCoCo, PiTest
+- [ ] JML and OpenJML
+- [ ] JMH benchmarks
+- [ ] Security analysis (GitGuardian, Snyk, SonarQube)
 Apache Commons CSV
 ===================
 
