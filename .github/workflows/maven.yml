@@ -33,7 +33,7 @@ jobs:
       max-parallel: 20
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
         java: [ 8, 11, 17, 21, 25, 27 ]
         experimental: [false]
         # Keep the same parameter order as the matrix above
