@@ -188,6 +188,7 @@
               <inputExclude>src/test/resources/org/apache/commons/csv/CSVFileParser/testCSV246_checkWithNoComment.txt</inputExclude>
               <inputExclude>src/test/resources/org/apache/commons/csv/CSV-290/psql.csv</inputExclude>
               <inputExclude>src/test/resources/org/apache/commons/csv/CSV-290/psql.tsv</inputExclude>
+              <inputExclude>webapp/**</inputExclude>
             </inputExcludes>
           </configuration>
         </plugin>
