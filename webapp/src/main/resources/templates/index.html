@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8">
+  <title>CSV Analyzer</title>
+</head>
+<body>
+  <h1>CSV Analyzer</h1>
+  <p th:if="${error}" th:text="${error}" style="color:red"></p>
+  <form method="post" action="/upload" enctype="multipart/form-data">
+    <input type="file" name="file" accept=".csv" required>
+    <button type="submit">Upload</button>
+  </form>
+</body>
+</html>
