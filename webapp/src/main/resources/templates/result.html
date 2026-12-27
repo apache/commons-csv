@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8">
+  <title>Result</title>
+</head>
+<body>
+  <h1>Result</h1>
+  <p>Valid rows: <span th:text="${rows.size()}"></span></p>
+  <p>Invalid rows: <span th:text="${invalidRows.size()}"></span>
+     <span th:if="${!invalidRows.isEmpty()}" th:text="${invalidRows}"></span></p>
+  <p>Empty cells: <span th:text="${emptyCells}"></span></p>
+  <table border="1">
+    <tr><th th:each="h : ${headers}" th:text="${h}"></th></tr>
+    <tr th:each="row : ${rows}">
+      <td th:each="cell : ${row}" th:text="${cell}"></td>
+    </tr>
+  </table>
+  <a href="/">Back</a>
+</body>
+</html>
