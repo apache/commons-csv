@@ -131,14 +131,16 @@
     </p>
     <section>
       <h2>Parsing an Excel CSV File</h2>
-      <p>To parse an Excel CSV file, write:</p>
+      <p>This example reads a UTF-8 CSV file whose first row contains the column names.</p>
       <pre>
         <code>
-Reader in = new FileReader(&quot;path/to/file.csv&quot;);
-Iterable&lt;CSVRecord&gt; records = CSVFormat.EXCEL.parse(in);
-for (CSVRecord record : records) {
-    String lastName = record.get("Last Name");
-    String firstName = record.get("First Name");
+CSVFormat format = CSVFormat.EXCEL.builder().setHeader().get();
+try (Reader in = Files.newBufferedReader(Paths.get(&quot;path/to/file.csv&quot;));
+        CSVParser parser = format.parse(in)) {
+    for (CSVRecord record : parser) {
+        String lastName = record.get("Last Name");
+        String firstName = record.get("First Name");
+    }
 }
         </code>
       </pre>
@@ -351,12 +353,12 @@ try (ResultSet resultSet = ...) {
           DatabaseMetaData.getProcedures(...)</a>, there is no SQL or JDBC Statement to use to set a limit, the ResultSet class does not have an API to limit rows.
       </p>
       <p>
-        To simplify limiting ResultSet rows, Commons CVS offers the <a href="org/apache/commons/csv/CSVFormat.Builder.html#setMaxRows(long)">CSVFormat.Builder.setMaxRows(long)</a>
+        To simplify limiting ResultSet rows, Commons CSV offers the <a href="org/apache/commons/csv/CSVFormat.Builder.html#setMaxRows(long)">CSVFormat.Builder.setMaxRows(long)</a>
         method. For example:
       </p>
       <pre>
         <code>
-        CSVFormat csvFormat = CSVFormat.DEFAULT
+        CSVFormat csvFormat = CSVFormat.DEFAULT.builder()
             .setMaxRows(5_000)
             .get();
         try (ResultSet resultSet = ...) {
