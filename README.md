@@ -50,24 +50,46 @@ Project for the **Software Dependability** course (University of Salerno).
 
 ## Description
 Dependability analysis of [Apache Commons CSV](https://github.com/apache/commons-csv),
-wrapped in a small web application to upload and analyze CSV files.
+wrapped in a small web application (`webapp/`) to upload and analyze CSV files.
 
-## Build
-Requirements: JDK 17+ and Maven 3.9+.
+## Build and run
+Commons CSV: JDK 17+ and Maven 3.9+.
 
 ```
 mvn clean verify
 ```
 
-## Planned work
+Web application (JDK 21):
+
+```
+cd webapp
+mvn spring-boot:run
+```
+
+With Docker (web app + PostgreSQL):
+
+```
+cd webapp
+cp .env.example .env
+docker compose up -d --build
+```
+
+Image on DockerHub: `docker pull ayoubdahhech/csv-analyzer:latest`
+
+## Reports
+- [CI/CD](CICD.md)
+- [Docker](Docker.md)
+
+## Status
 - [x] Local build
-- [ ] CI/CD
-- [ ] Web application
-- [ ] Docker image
+- [x] CI/CD (GitHub Actions)
+- [x] Web application
+- [x] Docker image (DockerHub)
 - [ ] Tests, JaCoCo, PiTest
 - [ ] JML and OpenJML
 - [ ] JMH benchmarks
-- [ ] Security analysis (GitGuardian, Snyk, SonarQube)
+- [ ] Security analysis (CodeQL, Dependabot, GitGuardian, Snyk, SonarQube)
+
 Apache Commons CSV
 ===================
 
@@ -145,6 +167,3 @@ Apache Commons Components
 -------------------------
 
 Please see the [list of components](https://commons.apache.org/components.html)
-## CI/CD Documentation
-
-See [CICD.md](CICD.md) for details about the CI/CD pipeline.
