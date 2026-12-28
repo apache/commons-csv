@@ -25,7 +25,7 @@ public class CsvController {
     public String home() {
         return "index";
     }
-
+   
     @PostMapping("/upload")
     public String upload(@RequestParam("file") MultipartFile file, Model model) {
         CSVFormat format = CSVFormat.DEFAULT.builder()
@@ -37,7 +37,10 @@ public class CsvController {
         List<List<String>> rows = new ArrayList<>();
         List<Long> invalidRows = new ArrayList<>();
         int emptyCells = 0;
-
+         if (file.isEmpty()) {
+        model.addAttribute("error", "Please upload a non-empty CSV file.");
+        return "index";
+        }
         try (Reader reader = new InputStreamReader(file.getInputStream(), StandardCharsets.UTF_8);
              CSVParser parser = format.parse(reader)) {
             headers = parser.getHeaderNames();
