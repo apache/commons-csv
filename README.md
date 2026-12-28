@@ -79,13 +79,13 @@ Image on DockerHub: `docker pull ayoubdahhech/csv-analyzer:latest`
 ## Reports
 - [CI/CD](CICD.md)
 - [Docker](Docker.md)
-
+-⁠ ⁠[Testing and Code Quality](TESTING.md)
 ## Status
 - [x] Local build
 - [x] CI/CD (GitHub Actions)
 - [x] Web application
 - [x] Docker image (DockerHub)
-- [ ] Tests, JaCoCo, PiTest
+- [x] Tests, JaCoCo, PiTest
 - [ ] JML and OpenJML
 - [ ] JMH benchmarks
 - [ ] Security analysis (CodeQL, Dependabot, GitGuardian, Snyk, SonarQube)
