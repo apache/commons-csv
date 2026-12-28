@@ -147,4 +147,5 @@ Apache Commons Components
 Please see the [list of components](https://commons.apache.org/components.html)
 ## CI/CD Documentation
 
-See [CICD.md](CICD.md) for details about the CI/CD pipeline.
+- [CICD.md](CICD.md) for details about the CI/CD pipeline.
+- [Docker report](Docker.md)
