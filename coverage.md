@@ -15,54 +15,24 @@ See the License for the specific language governing permissions and
 limitations under the License.
 -->
 
-# Testing and Code Quality
-
-This document describes the testing and code quality tools configured for the WebApp module.
-
-## 1. Unit Testing
-
-Run the WebApp unit tests:
-
-```bash
-cd webapp
-mvn clean test
-```
-
-## 2. Code Coverage - JaCoCo
+# Code Coverage - JaCoCo
 
 JaCoCo measures the code coverage of the WebApp tests.
 
+## Minimum Coverage
+
 The minimum required line coverage is 70%.
 
-Run:
+## Run Coverage Verification
 
-```bash
-mvn clean verify
-```
+From the WebApp directory, run: `mvn clean verify`
 
-HTML report:
+## HTML Report
 
 `webapp/target/site/jacoco/index.html`
 
-## 3. Mutation Testing - PiTest
-
-PiTest evaluates the effectiveness of unit tests by introducing artificial code changes (mutations).
-
-Run:
-
-```bash
-mvn test-compile org.pitest:pitest-maven:mutationCoverage
-```
-
-HTML report:
-
-`webapp/target/pit-reports/index.html`
-
-## 4. Current Results
+## Current Results
 
 - JaCoCo Line Coverage: 88%
-- PiTest Line Coverage: 94%
-- PiTest Mutation Coverage: 88%
-- PiTest Test Strength: 100%
 
 These results represent the current local test execution and may change when tests or application code are modified.
