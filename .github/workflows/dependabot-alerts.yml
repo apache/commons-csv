@@ -9,14 +9,14 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      security-events: read
     steps:
       - name: Check for Dependabot alerts
         run: |
-          ALERTS=$(gh api repos/${{ github.repository }}/dependabot/alerts --jq 'length')
+          ALERTS=$(gh api "repos/${{ github.repository }}/dependabot/alerts?state=open" --jq 'length')
+          echo "Open Dependabot alerts: $ALERTS"
           if [ "$ALERTS" -gt 0 ]; then
             echo "Dependabot alerts found!"
             exit 1
           fi
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.DEPENDABOT_ALERTS_TOKEN }}
