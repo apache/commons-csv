@@ -3,12 +3,13 @@ name: Dependabot Alert Check
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   dependabot-alerts:
     name: Check Dependabot Alerts
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     steps:
       - name: Check for Dependabot alerts
         run: |
