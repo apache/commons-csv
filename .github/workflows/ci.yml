@@ -31,7 +31,7 @@ jobs:
 
       - name: Upload JAR
         if: success()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: csv-analyze-${{ github.sha }}
           path: webapp/target/*.jar
