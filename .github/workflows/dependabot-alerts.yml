@@ -1,0 +1,22 @@
+name: Dependabot Alert Check
+
+on:
+  workflow_dispatch:
+
+jobs:
+  dependabot-alerts:
+    name: Check Dependabot Alerts
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: read
+    steps:
+      - name: Check for Dependabot alerts
+        run: |
+          ALERTS=$(gh api repos/${{ github.repository }}/dependabot/alerts --jq 'length')
+          if [ "$ALERTS" -gt 0 ]; then
+            echo "Dependabot alerts found!"
+            exit 1
+          fi
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
