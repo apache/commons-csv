@@ -77,9 +77,12 @@ docker compose up -d --build
 Image on DockerHub: `docker pull ayoubdahhech/csv-analyzer:latest`
 
 ## Reports
+
 - [CI/CD](CICD.md)
 - [Docker](Docker.md)
--⁠ ⁠[Testing and Code Quality](TESTING.md)
+- [Unit Testing](unit-testing.md)
+- [Code Coverage – JaCoCo](coverage.md)
+- [Mutation Testing – PiTest](mutation.md)
 ## Status
 - [x] Local build
 - [x] CI/CD (GitHub Actions)
