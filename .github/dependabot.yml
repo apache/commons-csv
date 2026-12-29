@@ -16,10 +16,17 @@
 version: 2
 updates:
   - package-ecosystem: "maven"
-    directory: "/"
+    directory: "/webapp"
     schedule:
-      interval: "quarterly"
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps:"
+  - package-ecosystem: "docker"
+    directory: "/webapp"
+    schedule:
+      interval: "weekly"
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "quarterly"
+      interval: "weekly"
