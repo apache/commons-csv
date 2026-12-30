@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import static org.hamcrest.Matchers.hasSize;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -126,5 +127,117 @@ class CsvControllerEdgeCasesTest {
                                 List.of("2", "Mahmoud"),
                                 List.of("3", "Ahmed")
                         )));
+    }
+@Test
+    void allRowsInvalidShouldGiveNoValidRows() throws Exception {
+        mockMvc.perform(multipart("/upload").file(csvFile("a,b,c\n1,2\n3,4\n")))
+                .andExpect(status().isOk())
+                .andExpect(view().name("result"))
+                .andExpect(model().attribute("rows", List.of()))
+                .andExpect(model().attribute("invalidRows", List.of(1L, 2L)));
+    }
+
+    @Test
+    void rowOfOnlyEmptyCellsShouldCountEachCell() throws Exception {
+        mockMvc.perform(multipart("/upload").file(csvFile("a,b\n,\n")))
+                .andExpect(status().isOk())
+                .andExpect(view().name("result"))
+                .andExpect(model().attribute("emptyCells", 2));
+    }
+
+    @Test
+    void headersOnlyShouldHaveNoInvalidRowsAndNoEmptyCells() throws Exception {
+        mockMvc.perform(multipart("/upload").file(csvFile("a,b,c\n")))
+                .andExpect(status().isOk())
+                .andExpect(view().name("result"))
+                .andExpect(model().attribute("invalidRows", List.of()))
+                .andExpect(model().attribute("emptyCells", 0));
+    }
+
+    @Test
+    void windowsLineEndingsShouldBeParsed() throws Exception {
+        mockMvc.perform(multipart("/upload").file(csvFile("name,age\r\nAli,22\r\n")))
+                .andExpect(status().isOk())
+                .andExpect(view().name("result"))
+                .andExpect(model().attribute("rows", List.of(List.of("Ali", "22"))));
+    }
+
+    @Test
+    void newlineInsideQuotedCellShouldBeKept() throws Exception {
+        mockMvc.perform(multipart("/upload")
+                        .file(csvFile("name,note\nAli,\"line1\nline2\"\n")))
+                .andExpect(status().isOk())
+                .andExpect(view().name("result"))
+                .andExpect(model().attribute("rows",
+                        List.of(List.of("Ali", "line1\nline2"))));
+    }
+
+    @Test
+    void largeFileWith1000RowsShouldBeParsed() throws Exception {
+        StringBuilder sb = new StringBuilder("id,name\n");
+        for (int i = 0; i < 1000; i++) {
+            sb.append(i).append(",user").append(i).append('\n');
+        }
+        mockMvc.perform(multipart("/upload").file(csvFile(sb.toString())))
+                .andExpect(status().isOk())
+                .andExpect(view().name("result"))
+                .andExpect(model().attribute("rows", hasSize(1000)))
+                .andExpect(model().attribute("invalidRows", List.of()));
+    }
+
+    @Test
+    void singleColumnCsvShouldBeParsed() throws Exception {
+        mockMvc.perform(multipart("/upload").file(csvFile("name\nAli\nSara\n")))
+                .andExpect(status().isOk())
+                .andExpect(view().name("result"))
+                .andExpect(model().attribute("headers", List.of("name")))
+                .andExpect(model().attribute("rows",
+                        List.of(List.of("Ali"), List.of("Sara"))));
+    }
+
+    @Test
+    void escapedDoubleQuotesShouldBeUnescaped() throws Exception {
+        mockMvc.perform(multipart("/upload")
+                        .file(csvFile("name,quote\nAli,\"He said \"\"hi\"\"\"\n")))
+                .andExpect(status().isOk())
+                .andExpect(view().name("result"))
+                .andExpect(model().attribute("rows",
+                        List.of(List.of("Ali", "He said \"hi\""))));
+    }
+
+    @Test
+    void validRowAfterInvalidRowShouldStillBeKept() throws Exception {
+        mockMvc.perform(multipart("/upload").file(csvFile("a,b\n1\n2,3\n")))
+                .andExpect(status().isOk())
+                .andExpect(view().name("result"))
+                .andExpect(model().attribute("rows", List.of(List.of("2", "3"))))
+                .andExpect(model().attribute("invalidRows", List.of(1L)));
+    }
+
+    @Test
+    void leadingZerosShouldBePreserved() throws Exception {
+        mockMvc.perform(multipart("/upload").file(csvFile("id,zip\n007,00123\n")))
+                .andExpect(status().isOk())
+                .andExpect(view().name("result"))
+                .andExpect(model().attribute("rows",
+                        List.of(List.of("007", "00123"))));
+    }
+
+    @Test
+    void htmlContentShouldBeKeptAsPlainText() throws Exception {
+        mockMvc.perform(multipart("/upload")
+                        .file(csvFile("name\n<script>alert(1)</script>\n")))
+                .andExpect(status().isOk())
+                .andExpect(view().name("result"))
+                .andExpect(model().attribute("rows",
+                        List.of(List.of("<script>alert(1)</script>"))));
+    }
+
+    @Test
+    void lastRowWithoutTrailingNewlineShouldBeParsed() throws Exception {
+        mockMvc.perform(multipart("/upload").file(csvFile("a,b\n1,2")))
+                .andExpect(status().isOk())
+                .andExpect(view().name("result"))
+                .andExpect(model().attribute("rows", List.of(List.of("1", "2"))));
     }
 }
