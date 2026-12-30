@@ -19,6 +19,7 @@
     <properties>
         <java.version>21</java.version>
         <jackson-bom.version>3.1.10</jackson-bom.version>
+        <commons-codec.version>1.23.0</commons-codec.version>
     </properties>
 
     <dependencies>
