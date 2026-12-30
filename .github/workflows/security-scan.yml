@@ -19,7 +19,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: GitGuardian scan
-        uses: GitGuardian/ggshield/action@v1
+        uses: GitGuardian/ggshield/actions/secret@v1.57.0
         env:
           GITHUB_PUSH_BEFORE_SHA: ${{ github.event.before }}
           GITHUB_PUSH_BASE_SHA: ${{ github.event.base }}
@@ -40,7 +40,7 @@ jobs:
           cache: maven
       - uses: snyk/actions/setup@master
       - name: Snyk test
-        run: snyk test --file=webapp/pom.xml --severity-threshold=high
+        run: snyk test --file=webapp/pom.xml --severity-threshold=high --maven-skip-wrapper
         env:
           SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
 
