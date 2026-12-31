@@ -20,8 +20,7 @@
 package org.apache.commons.csv;
 
 /**
- * Enumerates how duplicate header fields should be handled
- * if {@link CSVFormat.Builder#setHeader(Class)} is not null.
+ * Enumerates how to handle duplicate header names when {@link CSVFormat#getHeader()} returns a non-null array.
  *
  * @since 1.10.0
  */

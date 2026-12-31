@@ -78,11 +78,11 @@ import org.apache.commons.io.function.IOStream;
  *
  * <p>This code will write the following to csv.txt:</p>
  * <pre>
- * id,userName,firstName,lastName,birthday
- * 1,john73,John,Doe,1973-09-15
+ *id,userName,firstName,lastName,birthday
+ *1,john73,John,Doe,1973-09-15
  *
- * 2,mary,Mary,Meyer,1985-03-29
- * </pre>
+ *2,mary,Mary,Meyer,1985-03-29
+ *</pre>
  */
 public final class CSVPrinter implements Flushable, Closeable {
 
@@ -105,6 +105,13 @@ public final class CSVPrinter implements Flushable, Closeable {
          * Whether parallel workers must discard any remaining fields.
          */
         private boolean stopped;
+
+        /**
+         * Creates a field consumer for a single record.
+         */
+        private RecordPrinter() {
+            // empty
+        }
 
         @Override
         public void accept(final Object value) throws IOException {
@@ -147,6 +154,9 @@ public final class CSVPrinter implements Flushable, Closeable {
     /** The place that the values get written. */
     private final Appendable appendable;
 
+    /**
+     * The format used to write fields and records.
+     */
     private final CSVFormat format;
 
     /**
@@ -154,8 +164,14 @@ public final class CSVPrinter implements Flushable, Closeable {
      */
     private volatile boolean newRecord = true;
 
+    /**
+     * The number of records printed, including any header record printed by the constructor.
+     */
     private long recordCount;
 
+    /**
+     * Serializes writes to the output and updates to the printer state.
+     */
     private final ReentrantLock lock = new ReentrantLock();
 
     /**
@@ -501,6 +517,12 @@ public final class CSVPrinter implements Flushable, Closeable {
         }
     }
 
+    /**
+     * Prints one record, treating the elements of an object array or iterable as separate fields.
+     *
+     * @param value The array, iterable, or single value to print.
+     * @throws IOException If writing the record fails.
+     */
     private void printRecordObject(final Object value) throws IOException {
         if (value instanceof Object[]) {
             this.printRecord((Object[]) value);
@@ -511,6 +533,12 @@ public final class CSVPrinter implements Flushable, Closeable {
         }
     }
 
+    /**
+     * Prints records in encounter order up to the configured row limit.
+     *
+     * @param stream The source of records.
+     * @throws IOException If reading or writing a record fails.
+     */
     @SuppressWarnings("resource")
     private void printRecords(final IOStream<?> stream) throws IOException {
         format.limit(stream).forEachOrdered(this::printRecordObject);
@@ -533,24 +561,22 @@ public final class CSVPrinter implements Flushable, Closeable {
      * Given the following data structure:
      * </p>
      *
-     * <pre>{@code
+     * <pre>{@literal
      * List<String[]> data = new ArrayList<>();
      * data.add(new String[]{ "A", "B", "C" });
      * data.add(new String[]{ "1", "2", "3" });
      * data.add(new String[]{ "A1", "B2", "C3" });
-     * }
-     * </pre>
+     * }</pre>
      *
      * <p>
      * Calling this method with {@link CSVFormat#DEFAULT} prints the following records, each terminated by {@code "\r\n"}:
      * </p>
      *
-     * <pre>{@code
-     * A,B,C
-     * 1,2,3
-     * A1,B2,C3
-     * }
-     * </pre>
+     * <pre>
+     *A,B,C
+     *1,2,3
+     *A1,B2,C3
+     *</pre>
      *
      * @param values
      *            the values to print.
@@ -579,24 +605,22 @@ public final class CSVPrinter implements Flushable, Closeable {
      * Given the following data structure:
      * </p>
      *
-     * <pre>{@code
+     * <pre>
      * String[][] data = new String[3][];
      * data[0] = new String[]{ "A", "B", "C" };
      * data[1] = new String[]{ "1", "2", "3" };
      * data[2] = new String[]{ "A1", "B2", "C3" };
-     * }
      * </pre>
      *
      * <p>
      * Calling this method with {@link CSVFormat#DEFAULT} prints the following records, each terminated by {@code "\r\n"}:
      * </p>
      *
-     * <pre>{@code
-     * A,B,C
-     * 1,2,3
-     * A1,B2,C3
-     * }
-     * </pre>
+     * <pre>
+     *A,B,C
+     *1,2,3
+     *A1,B2,C3
+     *</pre>
      *
      * @param values
      *            the values to print.
@@ -694,25 +718,23 @@ public final class CSVPrinter implements Flushable, Closeable {
      * Given the following data structure:
      * </p>
      *
-     * <pre>{@code
+     * <pre>{@literal
      * List<String[]> data = new ArrayList<>();
      * data.add(new String[]{ "A", "B", "C" });
      * data.add(new String[]{ "1", "2", "3" });
      * data.add(new String[]{ "A1", "B2", "C3" });
      * Stream<String[]> stream = data.stream();
-     * }
-     * </pre>
+     * }</pre>
      *
      * <p>
      * Calling this method with {@link CSVFormat#DEFAULT} prints the following records, each terminated by {@code "\r\n"}:
      * </p>
      *
-     * <pre>{@code
-     * A,B,C
-     * 1,2,3
-     * A1,B2,C3
-     * }
-     * </pre>
+     * <pre>
+     *A,B,C
+     *1,2,3
+     *A1,B2,C3
+     *</pre>
      *
      * @param values
      *            the values to print.

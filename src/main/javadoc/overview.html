@@ -19,16 +19,46 @@
 <title>Apache Commons CSV Overview</title>
 </head>
 <body>
-  <img src="../images/commons-logo.png" alt="Apache Commons CSV">
+  <p>Apache Commons CSV reads and writes files in a variety of CSV formats.</p>
+  <img src="https://commons.apache.org/images/commons-logo.png" alt="Apache Commons">
   <p>
-    You can find the Javadoc package list at the <a href="#all-packages-table">bottom of this page</a>.
+    See the <a href="org/apache/commons/csv/package-summary.html"><code>org.apache.commons.csv</code> package summary</a> for a list of API types.
   </p>
+  <nav aria-labelledby="table-of-contents">
+    <h1 id="table-of-contents">Table of Contents</h1>
+    <ul>
+      <li>Parsing CSV files
+        <ul>
+          <li><a href="#parse-excel">Parse an Excel CSV file</a></li>
+          <li><a href="#custom-format">Customize a CSV format</a></li>
+          <li><a href="#parse-excel-bom">Parse an Excel CSV file with a byte order mark (BOM)</a></li>
+          <li><a href="#bom-reader">Create a reusable reader that skips the BOM</a></li>
+        </ul>
+      </li>
+      <li>Accessing column values
+        <ul>
+          <li><a href="#read-by-index">Read columns by index</a></li>
+          <li><a href="#manual-header">Define a header manually</a></li>
+          <li><a href="#enum-header">Define a header using an enum</a></li>
+          <li><a href="#auto-header">Detect the header automatically</a></li>
+        </ul>
+      </li>
+      <li>Printing CSV records
+        <ul>
+          <li><a href="#print-header">Print a header and data records</a></li>
+          <li><a href="#print-jdbc-header">Use JDBC column labels as headers</a></li>
+          <li><a href="#export-jdbc">Export a JDBC result set without a header</a></li>
+          <li><a href="#limit-jdbc-rows">Limit the number of JDBC rows printed</a></li>
+        </ul>
+      </li>
+    </ul>
+  </nav>
   <section>
     <h1>Introducing Commons CSV</h1>
-    <p>Apache Commons CSV reads and writes files in variations of the Comma Separated Value (CSV) format.</p>
     <p>
       Common CSV formats are predefined in the <a href="org/apache/commons/csv/CSVFormat.html">CSVFormat</a> class:
-    <table>
+    </p>
+    <table class="striped">
       <caption>CSV Formats</caption>
       <thead>
         <tr>
@@ -47,35 +77,36 @@
         </tr>
         <tr>
           <td><a href="org/apache/commons/csv/CSVFormat.html#EXCEL">EXCEL</a></td>
-          <td>IO for the <a href="https://support.microsoft.com/en-us/office/import-or-export-text-txt-or-csv-files-5250ac4c-663c-47ce-937b-339e391393ba">Microsoft
-              Excel CSV.</a> format.
+          <td>IO for the <a href="https://support.microsoft.com/en-us/excel/get-started/import-or-export-text-txt-or-csv-files">Microsoft Excel CSV</a> format.
           </td>
           <td>1.0</td>
         </tr>
         <tr>
           <td><a href="org/apache/commons/csv/CSVFormat.html#INFORMIX_UNLOAD">INFORMIX_UNLOAD</a></td>
-          <td>IO for the <a href="https://www.ibm.com/docs/en/informix-servers/14.10?topic=statements-unload-statement">Informix UNLOAD TO file_name</a>
-            command.
+          <td>Pipe-delimited format for the
+            <a href="https://www.ibm.com/docs/en/informix-servers/14.10.0?topic=statements-unload-statement">Informix <code>UNLOAD</code> statement</a>.
           </td>
           <td>1.3</td>
         </tr>
         <tr>
           <td><a href="org/apache/commons/csv/CSVFormat.html#INFORMIX_UNLOAD_CSV">INFORMIX_UNLOAD_CSV</a></td>
-          <td>IO for the <a href="https://www.ibm.com/docs/en/informix-servers/14.10?topic=statements-unload-statement">Informix UNLOAD CSV TO
-              file_name</a> command with escaping disabled.
+          <td>Comma-delimited format for the
+            <a href="https://www.ibm.com/docs/en/informix-servers/14.10.0?topic=statements-unload-statement">Informix <code>UNLOAD</code> statement</a>.
           </td>
           <td>1.3</td>
         </tr>
         <tr>
           <td><a href="org/apache/commons/csv/CSVFormat.html#MONGODB_CSV">MONGODB_CSV</a></td>
-          <td>IO for the <a href="https://docs.mongodb.com/manual/reference/program/mongoexport/">MongoDB CSV <code>mongoexport</code></a> command.
+          <td>CSV output from the MongoDB
+            <a href="https://www.mongodb.com/docs/database-tools/mongoexport/#std-option-mongoexport.--type"><code>mongoexport</code></a> command.
           </td>
           <td>1.7</td>
         </tr>
         <tr>
           <td><a href="org/apache/commons/csv/CSVFormat.html#MONGODB_TSV">MONGODB_TSV</a></td>
-          <td>IO for the <a href="https://docs.mongodb.com/manual/reference/program/mongoexport/">MongoDB Tab Separated Values (TSV)<code>mongoexport</code></a>
-            command.
+          <td>Tab-separated values (TSV) with CSV-style quoting. MongoDB's
+            <a href="https://www.mongodb.com/docs/database-tools/mongoimport/#std-option-mongoimport.--type"><code>mongoimport --type=tsv</code></a>
+            treats tabs and line feeds as separators even inside quotes.
           </td>
           <td>1.7</td>
         </tr>
@@ -94,21 +125,21 @@
         </tr>
         <tr>
           <td><a href="org/apache/commons/csv/CSVFormat.html#POSTGRESQL_CSV">POSTGRESQL_CSV</a></td>
-          <td>IO for the <a href="https://www.postgresql.org/docs/current/static/sql-copy.html">PostgreSQL CSV</a> format used by the <code>COPY</code>
+          <td>IO for the <a href="https://www.postgresql.org/docs/current/sql-copy.html">PostgreSQL CSV</a> format used by the <code>COPY</code>
             operation.
           </td>
           <td>1.5</td>
         </tr>
         <tr>
           <td><a href="org/apache/commons/csv/CSVFormat.html#POSTGRESQL_TEXT">POSTGRESQL_TEXT</a></td>
-          <td>IO for the <a href="https://www.postgresql.org/docs/current/static/sql-copy.html">PostgreSQL Text</a> format used by the <code>COPY</code>
+          <td>IO for the <a href="https://www.postgresql.org/docs/current/sql-copy.html">PostgreSQL Text</a> format used by the <code>COPY</code>
             operation.
           </td>
           <td>1.5</td>
         </tr>
         <tr>
           <td><a href="org/apache/commons/csv/CSVFormat.html#RFC4180">RFC4180</a></td>
-          <td>IO for the RFC-4180 format defined by<a href="https://datatracker.ietf.org/doc/html/rfc4180">RFC 4180</a>.
+          <td>IO for the format defined by <a href="https://datatracker.ietf.org/doc/html/rfc4180">RFC 4180</a>.
           </td>
           <td>1.0</td>
         </tr>
@@ -125,73 +156,68 @@
   <section>
     <h1>Parsing Standard CSV Files</h1>
     <p>
-      Parsing files with Apache Commons CSV is relatively straight forward. Pick a
-      <code>CSVFormat</code>
-      and go from there.
+      Choose a predefined <code>CSVFormat</code> that matches your file.
+      The parsing examples write to a <code>PrintWriter</code> named <code>output</code>.
+      To display the results on the console, use <code>PrintWriter output = new PrintWriter(System.out, true);</code>.
     </p>
     <section>
       <h2>Parsing an Excel CSV File</h2>
-      <p>This example reads a UTF-8 CSV file whose first row contains the column names.</p>
-      <pre>
-        <code>
-CSVFormat format = CSVFormat.EXCEL.builder().setHeader().get();
-try (Reader in = Files.newBufferedReader(Paths.get(&quot;path/to/file.csv&quot;));
+      <p>
+        In this example, <code>path</code> is the <code>Path</code> to a UTF-8 file without a byte order mark (BOM).
+        If Excel saved the file with a BOM,
+        see <a href="#handling-byte-order-marks">Handling Byte Order Marks</a>.
+      </p>
+      <p>
+        Calling <code>setHeader()</code> without arguments tells the parser to read the column names from the first record.
+        The loop reads the remaining records by column name, so the columns can appear in any order.
+      </p>
+      <pre><code id="parse-excel">CSVFormat format = CSVFormat.EXCEL.builder().setHeader().get();
+try (Reader in = Files.newBufferedReader(path);
         CSVParser parser = format.parse(in)) {
     for (CSVRecord record : parser) {
         String lastName = record.get("Last Name");
         String firstName = record.get("First Name");
+        output.println(firstName + " " + lastName);
     }
-}
-        </code>
-      </pre>
+}</code></pre>
+      <p><a href="#table-of-contents">Back to table of contents</a></p>
     </section>
   </section>
   <section>
     <h1>Parsing Custom CSV Files</h1>
     <p>
-      You can define your own using IO rules by building your own CSVFormat instance. Starting with
-      <code>CSVFormat.builder()</code>
-      lets you start from a predefined format and customize. For example:
+      Call <code>builder()</code> on a predefined format to customize it. This example starts with <code>CSVFormat.DEFAULT</code>.
     </p>
-    <pre>
-      <code>
-CSVFormat myFormat = CSVFormat.DEFAULT.builder()
+    <pre><code id="custom-format">CSVFormat myFormat = CSVFormat.DEFAULT.builder()
     .setCommentMarker('#')
     .setEscape('+')
     .setIgnoreSurroundingSpaces(true)
     .setQuote('"')
     .setQuoteMode(QuoteMode.ALL)
-    .get()
-      </code>
-    </pre>
+    .get();</code></pre>
+    <p><a href="#table-of-contents">Back to table of contents</a></p>
   </section>
   <section>
-    <h1>Handling Byte Order Marks</h1>
+    <h1 id="handling-byte-order-marks">Handling Byte Order Marks</h1>
     <p>
-      To handle files that start with a Byte Order Mark (BOM), like some Excel CSV files, you need an extra step to deal with the optional BOM bytes. Using the
-      <a href="https://commons.apache.org/proper/commons-io/apidocs/org/apache/commons/io/input/BOMInputStream.html"> BOMInputStream </a> class from <a
-        href="https://commons.apache.org/proper/commons-io/">Apache Commons IO</a> simplifies this task; for example:
+      A UTF-8 BOM can become part of the first column name and cause a lookup by name to fail.
+      Use <a href="https://commons.apache.org/proper/commons-io/apidocs/org/apache/commons/io/input/BOMInputStream.html">BOMInputStream</a>
+      from <a href="https://commons.apache.org/proper/commons-io/">Apache Commons IO</a> to skip the BOM if present.
+      In this example, <code>path</code> is a <code>Path</code> to the CSV file.
     </p>
-    <pre>
-        <code>
-try (Reader reader = new InputStreamReader(BOMInputStream.builder()
+    <pre><code id="parse-excel-bom">try (Reader reader = new InputStreamReader(BOMInputStream.builder()
         .setPath(path)
-        .get(), "UTF-8");
-        CSVParser parser = CSVFormat.EXCEL.builder()
-                .setHeader()
-                .get()
-                .parse(reader)) {
+        .get(), StandardCharsets.UTF_8);
+        CSVParser parser = CSVFormat.EXCEL.builder().setHeader().get().parse(reader)) {
     for (CSVRecord record : parser) {
-        String string = record.get("ColumnA");
-        // ...
+        String lastName = record.get("Last Name");
+        String firstName = record.get("First Name");
+        output.println(firstName + " " + lastName);
     }
-}
-        </code>
-      </pre>
-    <p>You might find it handy to create something like this:</p>
-    <pre>
-        <code>
-/**
+}</code></pre>
+    <p><a href="#table-of-contents">Back to table of contents</a></p>
+    <p>You can reuse the reader setup in a helper method.</p>
+    <pre><code id="bom-reader">/**
  * Creates a reader capable of handling BOMs.
  *
  * @param path The path to read.
@@ -202,175 +228,162 @@ public InputStreamReader newReader(final Path path) throws IOException {
     return new InputStreamReader(BOMInputStream.builder()
             .setPath(path)
             .get(), StandardCharsets.UTF_8);
-}
-        </code>
-      </pre>
+}</code></pre>
+    <p><a href="#table-of-contents">Back to table of contents</a></p>
   </section>
   <section>
     <h1>Using Headers</h1>
     <p>
-      Apache Commons CSV provides several ways to access record values. The simplest way is to access values by their index in the record. However, columns in
-      CSV files often have a name, for example: ID, CustomerNo, Birthday, etc. The CSVFormat class provides an API for specifying these <i>header</i> names and
-      CSVRecord on the other hand has methods to access values by their corresponding header name.
+      You can access values in a <code>CSVRecord</code> by index or by column name. In these examples,
+      <code>path</code> is the <code>Path</code> to a UTF-8 file without a BOM.
     </p>
     <section>
       <h2>Accessing column values by index</h2>
-      <p>To access a record value by index, no special configuration of the CSVFormat is necessary:</p>
-      <pre>
-        <code>
-Reader in = new FileReader(&quot;path/to/file.csv&quot;);
-Iterable&lt;CSVRecord&gt; records = CSVFormat.RFC4180.parse(in);
-for (CSVRecord record : records) {
-    String columnOne = record.get(0);
-    String columnTwo = record.get(1);
-}
-        </code>
-      </pre>
+      <p>Column indexes start at zero. This example reads the first two columns of every record, including any header record.</p>
+      <pre><code id="read-by-index">try (Reader in = Files.newBufferedReader(path);
+        CSVParser parser = CSVFormat.RFC4180.parse(in)) {
+    for (CSVRecord record : parser) {
+        String columnOne = record.get(0);
+        String columnTwo = record.get(1);
+        output.println(columnOne + " " + columnTwo);
+    }
+}</code></pre>
+      <p><a href="#table-of-contents">Back to table of contents</a></p>
     </section>
     <section>
       <h2>Defining a header manually</h2>
-      <p>Indices may not be the most intuitive way to access record values. For this reason it is possible to assign names to each column in the file:</p>
-      <pre>
-        <code>
-Reader in = new FileReader(&quot;path/to/file.csv&quot;);
-Iterable&lt;CSVRecord&gt; records = CSVFormat.RFC4180.builder()
-  .setHeader("ID", "CustomerNo", "Name")
-  .build()
-  .parse(in);
-for (CSVRecord record : records) {
-    String id = record.get("ID");
-    String customerNo = record.get("CustomerNo");
-    String name = record.get("Name");
-}
-        </code>
-      </pre>
-      Note that column values can still be accessed using their index.
+      <p>
+        For a file without a header record, supply the column names in file order.
+        You can still access values by index.
+      </p>
+      <pre><code id="manual-header">CSVFormat format = CSVFormat.RFC4180.builder()
+    .setHeader("ID", "CustomerNo", "Name")
+    .get();
+try (Reader in = Files.newBufferedReader(path);
+        CSVParser parser = format.parse(in)) {
+    for (CSVRecord record : parser) {
+        String id = record.get("ID");
+        String customerNo = record.get("CustomerNo");
+        String name = record.get("Name");
+        output.println(id + " " + customerNo + " " + name);
+    }
+}</code></pre>
+      <p><a href="#table-of-contents">Back to table of contents</a></p>
+      <p>If the file already has a header record, add <code>setSkipHeaderRecord(true)</code> to the builder to skip it.</p>
     </section>
     <section>
       <h2>Using an enum to define a header</h2>
-      <p>Using String values all over the code to reference columns can be error prone. For this reason, it is possible to define an enum to specify header
-        names. Note that the enum constant names are used to access column values. This may lead to enums constant names which do not follow the Java coding
-        standard of defining constants in upper case with underscores:</p>
-      <pre>
-        <code>
-public enum Headers {
+      <p>
+        You can also assign column names using an enum. Commons CSV uses the constant names in declaration order.
+        This example preserves the capitalization of the column names from the previous example.
+      </p>
+      <pre><code id="enum-header">public enum Headers {
     ID, CustomerNo, Name
 }
-Reader in = new FileReader(&quot;path/to/file.csv&quot;);
-Iterable&lt;CSVRecord&gt; records = CSVFormat.RFC4180.builder()
-  .setHeader(Headers.class)
-  .build()
-  .parse(in);
-for (CSVRecord record : records) {
-    String id = record.get(Headers.ID);
-    String customerNo = record.get(Headers.CustomerNo);
-    String name = record.get(Headers.Name);
-}
-        </code>
-      </pre>
-      Again it is possible to access values by their index and by using a String (for example "CustomerNo").
+
+public void readCustomers(Path path, PrintWriter output) throws IOException {
+    CSVFormat format = CSVFormat.RFC4180.builder().setHeader(Headers.class).get();
+    try (Reader in = Files.newBufferedReader(path);
+            CSVParser parser = format.parse(in)) {
+        for (CSVRecord record : parser) {
+            String id = record.get(Headers.ID);
+            String customerNo = record.get(Headers.CustomerNo);
+            String name = record.get(Headers.Name);
+            output.println(id + " " + customerNo + " " + name);
+        }
+    }
+}</code></pre>
+      <p><a href="#table-of-contents">Back to table of contents</a></p>
     </section>
     <section>
-      <h2>Header auto detection</h2>
-      <p>Some CSV files define header names in their first record. If configured, Apache Commons CSV can parse the header names from the first record:</p>
-      <pre>
-        <code>
-Reader in = new FileReader(&quot;path/to/file.csv&quot;);
-Iterable&lt;CSVRecord&gt; records = CSVFormat.RFC4180.builder()
-  .setHeader()
-  .setSkipHeaderRecord(true)
-  .build()
-  .parse(in);
-for (CSVRecord record : records) {
-    String id = record.get("ID");
-    String customerNo = record.get("CustomerNo");
-    String name = record.get("Name");
-}
-        </code>
-      </pre>
-      This will use the values from the first record as header names and skip the first record when iterating.
+      <h2>Detecting the header automatically</h2>
+      <p>
+        If the first record contains the column names, call <code>setHeader()</code> without arguments.
+        The parser consumes the header record before iteration begins.
+      </p>
+      <pre><code id="auto-header">CSVFormat format = CSVFormat.RFC4180.builder().setHeader().get();
+try (Reader in = Files.newBufferedReader(path);
+        CSVParser parser = format.parse(in)) {
+    for (CSVRecord record : parser) {
+        String id = record.get("ID");
+        String customerNo = record.get("CustomerNo");
+        String name = record.get("Name");
+        output.println(id + " " + customerNo + " " + name);
+    }
+}</code></pre>
+      <p><a href="#table-of-contents">Back to table of contents</a></p>
     </section>
   </section>
   <section>
     <h1>Printing with headers</h1>
-    <p>To print a CSV file with headers, you specify the headers in the format:</p>
-    <pre>
-        <code>
-Appendable out = ...;
-CSVPrinter printer = CSVFormat.DEFAULT.builder()
-  .setHeader("H1", "H2")
-  .build()
-  .print(out);
-        </code>
-      </pre>
-    <p>To print a CSV file with JDBC column labels, you specify the ResultSet in the format:</p>
-    <pre>
-        <code>
-try (ResultSet resultSet = ...) {
-    CSVPrinter printer = CSVFormat.DEFAULT.builder()
-      .setHeader(resultSet)
-      .build()
-      .print(out);
-}
-        </code>
-      </pre>
+    <p>
+      Specify column names in the format to print a header before the data records.
+      Both examples write to the output <code>Path</code> named <code>path</code>.
+    </p>
+    <pre><code id="print-header">CSVFormat format = CSVFormat.DEFAULT.builder().setHeader("ID", "Name").get();
+try (CSVPrinter printer = format.print(path, StandardCharsets.UTF_8)) {
+    printer.printRecord(1, "Sam");
+}</code></pre>
+    <p><a href="#table-of-contents">Back to table of contents</a></p>
+    <p>
+      To use JDBC column labels as the header, pass the <code>ResultSet</code> to <code>setHeader</code>.
+      This example uses an open JDBC <code>Connection</code> named <code>connection</code> and a table named <code>Customers</code>.
+    </p>
+    <pre><code id="print-jdbc-header">try (Statement statement = connection.createStatement();
+        ResultSet resultSet = statement.executeQuery("SELECT ID, Name FROM Customers");
+        CSVPrinter printer = CSVFormat.DEFAULT.builder().setHeader(resultSet).get()
+            .print(path, StandardCharsets.UTF_8)) {
+    printer.printRecords(resultSet);
+}</code></pre>
+    <p><a href="#table-of-contents">Back to table of contents</a></p>
   </section>
   <section>
     <h1>Working with JDBC</h1>
     <section>
       <h2>Exporting JDBC Result Sets</h2>
       <p>
-        To export row data from a JDBC
-        <code>ResultSet</code>
-        , use <a href="org/apache/commons/csv/CSVPrinter.html#printRecords(java.sql.ResultSet)">CSVPrinter.printRecords(ResultSet)</a> :
+        To export rows without a header, call
+        {@link org.apache.commons.csv.CSVPrinter#printRecords(java.sql.ResultSet) CSVPrinter.printRecords(ResultSet)}
+        with the default format. This example uses the same connection and table as above and writes the CSV data to a string.
       </p>
-      <pre>
-        <code>
-        final StringWriter sw = new StringWriter();
-        final CSVFormat csvFormat = CSVFormat.DEFAULT;
-        try (Connection connection = DriverManager.getConnection("jdbc:h2:mem:my_test;", "sa", "")) {
-            try (Statement stmt = connection.createStatement();
-                    CSVPrinter printer = new CSVPrinter(sw, csvFormat);
-                    ResultSet resultSet = stmt.executeQuery("select ID, NAME, TEXT, BIN_DATA from TEST")) {
-                printer.printRecords(resultSet);
-            }
-        }
-        final String csv = sw.toString();
-        System.out.println(csv);
-        </code>
-        </pre>
+      <pre><code id="export-jdbc">StringWriter out = new StringWriter();
+try (Statement statement = connection.createStatement();
+        ResultSet resultSet = statement.executeQuery("SELECT ID, Name FROM Customers");
+        CSVPrinter printer = CSVFormat.DEFAULT.print(out)) {
+    printer.printRecords(resultSet);
+}
+String csv = out.toString();</code></pre>
+      <p><a href="#table-of-contents">Back to table of contents</a></p>
     </section>
     <section>
       <h2>Limiting rows from JDBC Result Sets</h2>
-      <p>SQL lets you limit how many rows a SELECT statement returns with the LIMIT clause.</p>
       <p>
-        When you can't or don't want to change the SQL used to generate rows, JDBC lets you limit how many rows a JDBC Statement returns with the <a
-          href="https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/Statement.html#setMaxRows(int)">Statement.setMaxRows(int)</a> method.
-      </p>
-      <p>
-        When you get a JDBC ResultSet from an API like <a
+        You can limit the rows a query returns in SQL or by calling
+        <a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/Statement.html#setMaxRows(int)">Statement.setMaxRows(int)</a>.
+        Some JDBC methods, such as
+        <a
           href="https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/DatabaseMetaData.html#getProcedures(java.lang.String,java.lang.String,java.lang.String)">
-          DatabaseMetaData.getProcedures(...)</a>, there is no SQL or JDBC Statement to use to set a limit, the ResultSet class does not have an API to limit rows.
+          DatabaseMetaData.getProcedures(...)</a>,
+        return a <code>ResultSet</code> without giving you access to the query or statement.
       </p>
       <p>
-        To simplify limiting ResultSet rows, Commons CSV offers the <a href="org/apache/commons/csv/CSVFormat.Builder.html#setMaxRows(long)">CSVFormat.Builder.setMaxRows(long)</a>
-        method. For example:
+        Use {@link org.apache.commons.csv.CSVFormat.Builder#setMaxRows(long) CSVFormat.Builder.setMaxRows(long)}
+        to limit how many rows Commons CSV prints. Given a <code>DatabaseMetaData</code> instance named <code>metadata</code>,
+        this example writes at most 5,000 rows to the UTF-8 file specified by <code>path</code>.
       </p>
-      <pre>
-        <code>
-        CSVFormat csvFormat = CSVFormat.DEFAULT.builder()
-            .setMaxRows(5_000)
-            .get();
-        try (ResultSet resultSet = ...) {
-            csvFormat.printer().printRecords(resultSet);
-        }
-        </code>
-      </pre>
+      <pre><code id="limit-jdbc-rows">CSVFormat csvFormat = CSVFormat.DEFAULT.builder()
+    .setMaxRows(5_000)
+    .get();
+try (ResultSet resultSet = metadata.getProcedures(null, null, "%");
+        CSVPrinter printer = csvFormat.print(path, StandardCharsets.UTF_8)) {
+    printer.printRecords(resultSet);
+}</code></pre>
+      <p><a href="#table-of-contents">Back to table of contents</a></p>
       <p>
-        Using the above, calling <a href="org/apache/commons/csv/CSVPrinter.html#printRecords(java.sql.ResultSet)">CSVPrinter.printRecords(ResultSet)</a> will
-        limit the row count to the maximum number of rows specified in setMaxRows().
+        The limit applies to each call to
+        {@link org.apache.commons.csv.CSVPrinter#printRecords(java.sql.ResultSet) CSVPrinter.printRecords(ResultSet)}
+        and to the other <code>printRecords</code> overloads.
       </p>
-      <p>Note that setMaxRows() works with the other methods that print a sequence of records.</p>
     </section>
   </section>
 </body>

@@ -29,6 +29,9 @@ import static org.apache.commons.csv.Token.Type.INVALID;
  */
 final class Token {
 
+    /**
+     * Identifies the kind of token the lexer produced.
+     */
     enum Type {
 
         /** Token has no valid content, that is, is in its initialized state. */
@@ -62,11 +65,24 @@ final class Token {
     /** Token ready flag: indicates a valid token with content (ready for the parser). */
     boolean isReady;
 
+    /**
+     * Whether the field was enclosed in quotes.
+     */
     boolean isQuoted;
 
     /** True when an escape sequence in the input was translated while building {@link #content}. */
     boolean isEscaped;
 
+    /**
+     * Creates an empty token in the {@link Type#INVALID} state.
+     */
+    Token() {
+        // empty
+    }
+
+    /**
+     * Clears the content and flags so the lexer can reuse this token.
+     */
     void reset() {
         content = buffer;
         buffer.setLength(0);

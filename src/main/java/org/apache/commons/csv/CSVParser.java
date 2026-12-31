@@ -60,10 +60,14 @@ import org.apache.commons.io.function.IOSupplier;
 /**
  * Parses CSV files according to the specified format.
  *
- * Because CSV appears in many different dialects, the parser supports many formats by allowing the
- * specification of a {@link CSVFormat}.
+ * <p>
+ * Use {@link CSVFormat} to select a CSV dialect.
+ * </p>
  *
- * The parser works record-wise. It is not possible to go back, once a record has been parsed from the input stream.
+ * <p>
+ * The parser reads one record at a time. It cannot go back to a record it has already read.
+ * Use a try-with-resources statement to close the parser and its input, even when you read all records.
+ * </p>
  *
  * <h2>Creating instances</h2>
  * <p>
@@ -75,42 +79,39 @@ import org.apache.commons.io.function.IOSupplier;
  *     <li>{@link #parse(java.net.URL, java.nio.charset.Charset, CSVFormat)}</li>
  * </ul>
  * <p>
- * Alternatively parsers can also be created by passing a {@link Reader} directly to the sole constructor.
- *
- * For those who like fluent APIs, parsers can be created using {@link CSVFormat#parse(java.io.Reader)} as a shortcut:
+ * If you already have a {@link Reader}, you can use {@link CSVFormat#parse(Reader)} directly.
  * </p>
  * <pre>
- * for (CSVRecord record : CSVFormat.EXCEL.parse(in)) {
- *     ...
+ * try (CSVParser parser = CSVFormat.EXCEL.parse(in)) {
+ *     for (CSVRecord record : parser) {
+ *         // Process the record.
+ *     }
  * }
  * </pre>
  *
  * <h2>Parsing record wise</h2>
  * <p>
- * To parse a CSV input from a file, you write:
- * </p>
- *
- * <pre>{@code
- * File csvData = new File("/path/to/csv");
- * CSVParser parser = CSVParser.parse(csvData, CSVFormat.RFC4180);
- * for (CSVRecord csvRecord : parser) {
- *     ...
- * }}
- * </pre>
- *
- * <p>
- * This will read the parse the contents of the file using the
- * <a href="https://tools.ietf.org/html/rfc4180" target="_blank">RFC 4180</a> format.
- * </p>
- *
- * <p>
- * To parse CSV input in a format like Excel, you write:
+ * This example reads a UTF-8 file using the <a href="https://datatracker.ietf.org/doc/html/rfc4180" target="_blank">RFC 4180</a> format.
  * </p>
  *
  * <pre>
- * CSVParser parser = CSVParser.parse(csvData, CSVFormat.EXCEL);
- * for (CSVRecord csvRecord : parser) {
- *     ...
+ * File csvData = new File("/path/to/csv");
+ * try (CSVParser parser = CSVParser.parse(csvData, StandardCharsets.UTF_8, CSVFormat.RFC4180)) {
+ *     for (CSVRecord record : parser) {
+ *         // Process the record.
+ *     }
+ * }
+ * </pre>
+ *
+ * <p>
+ * To read a file in Excel CSV format, change the format argument.
+ * </p>
+ *
+ * <pre>
+ * try (CSVParser parser = CSVParser.parse(csvData, StandardCharsets.UTF_8, CSVFormat.EXCEL)) {
+ *     for (CSVRecord record : parser) {
+ *         // Process the record.
+ *     }
  * }
  * </pre>
  *
@@ -124,10 +125,11 @@ import org.apache.commons.io.function.IOSupplier;
  * If parsing record-wise is not desired, the contents of the input can be read completely into memory.
  * </p>
  *
- * <pre>{@code
- * Reader in = new StringReader("a;b\nc;d");
- * CSVParser parser = new CSVParser(in, CSVFormat.EXCEL);
- * List<CSVRecord> list = parser.getRecords();
+ * <pre>{@literal
+ * Reader in = new StringReader("a,b\nc,d");
+ * try (CSVParser parser = CSVFormat.EXCEL.parse(in)) {
+ *     List<CSVRecord> list = parser.getRecords();
+ * }
  * }</pre>
  *
  * <p>
@@ -157,10 +159,29 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
      */
     public static class Builder extends AbstractStreamBuilder<CSVParser, Builder> {
 
+        /**
+         * The selected format, or {@code null} to use {@link CSVFormat#DEFAULT}.
+         */
         private CSVFormat format;
+
+        /**
+         * The starting byte offset, or {@code -1} to use the character offset.
+         */
         private long byteOffset = -1;
+
+        /**
+         * The starting character offset in the source.
+         */
         private long characterOffset;
+
+        /**
+         * The number to assign to the first data record.
+         */
         private long recordNumber = 1;
+
+        /**
+         * Whether to track record positions in bytes.
+         */
         private boolean trackBytes;
 
         /**
@@ -179,8 +200,9 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
          * unless suppression is disabled.
          * </p>
          *
-         * @return a new parser.
-         * @throws IOException if reading the input or initializing the parser fails.
+         * @return A new parser.
+         * @throws IllegalArgumentException If the header contains missing or duplicate names prohibited by the format.
+         * @throws IOException If reading the input or initializing the parser fails.
          */
         @Override
         public CSVParser get() throws IOException {
@@ -260,9 +282,27 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
 
     }
 
+    /**
+     * Iterates over records from this parser up to the configured row limit.
+     */
     final class CSVRecordIterator implements Iterator<CSVRecord> {
+
+        /**
+         * The record prefetched by {@link #hasNext()}, or {@code null} if none is pending.
+         */
         private CSVRecord current;
+
+        /**
+         * The number of records read by this iterator, including any prefetched record.
+         */
         private long recordCount;
+
+        /**
+         * Creates an iterator at the parser's current position.
+         */
+        CSVRecordIterator() {
+            // empty
+        }
 
         /**
          * Gets the next record if the row limit allows it.
@@ -339,6 +379,13 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
          */
         final int headerCount;
 
+        /**
+         * Stores the header names and their column positions.
+         *
+         * @param headerMap The mapping from names to column indexes, or {@code null} if headers are disabled.
+         * @param headerNames The non-null names in column order.
+         * @param headerCount The total number of header columns, including duplicate and null names.
+         */
         Headers(final Map<String, Integer> headerMap, final List<String> headerNames, final int headerCount) {
             this.headerMap = headerMap;
             this.headerNames = headerNames;
@@ -360,6 +407,10 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
      * Creates a parser for the given {@link File}.
      *
      * <p>
+     * Call {@link #close()} on the parser to close the underlying stream, even after reading all records.
+     * </p>
+     *
+     * <p>
      * If parser initialization fails, an attempt is made to close the internally opened input. The initialization I/O exception, runtime exception,
      * or error is rethrown unchanged, with any distinct closing failure suppressed unless suppression is disabled.
      * </p>
@@ -371,8 +422,7 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
      * @param format
      *            the CSVFormat used for CSV parsing, {@code null} maps to {@link CSVFormat#DEFAULT}.
      * @return A new parser
-     * @throws IllegalArgumentException
-     *             If the parameters of the format are inconsistent.
+     * @throws IllegalArgumentException If the format settings are inconsistent or the header contains missing or duplicate names prohibited by the format.
      * @throws IOException
      *             If an I/O error occurs
      * @throws CSVException Thrown on invalid CSV input data.
@@ -384,30 +434,25 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
     }
 
     /**
-     * Creates a CSV parser using the given {@link CSVFormat}.
+     * Creates a parser for the given input stream.
      *
      * <p>
-     * If you do not read all records from the given {@code reader}, you should call {@link #close()} on the parser,
-     * unless you close the {@code reader}.
-     * </p>
-     *
-     * <p>
-     * If construction fails, the caller retains responsibility for closing the supplied input. After successful construction, closing the parser closes
-     * the input.
+     * Call {@link #close()} on the parser to close the input stream, even after reading all records.
+     * If parser construction fails, the caller remains responsible for closing the input stream.
      * </p>
      *
      * @param inputStream
-     *            an InputStream containing CSV-formatted input, {@code null} maps to {@link CSVFormat#DEFAULT}.
+     *            an input stream containing CSV-formatted input. Must not be null.
      * @param charset
-     *            The Charset to decode the given file, {@code null} maps to the {@link Charset#defaultCharset() default Charset}.
+     *            The charset to decode the input stream, {@code null} maps to the {@link Charset#defaultCharset() default charset}.
      * @param format
      *            the CSVFormat used for CSV parsing, {@code null} maps to {@link CSVFormat#DEFAULT}.
-     * @return A new CSVParser configured with the given reader and format.
-     * @throws IllegalArgumentException
-     *             If the parameters of the format are inconsistent or if either reader or format are null.
+     * @return A new CSVParser configured with the given input stream, charset and format.
+     * @throws IllegalArgumentException If the format settings are inconsistent or the header contains missing or duplicate names prohibited by the format.
      * @throws IOException
      *             If there is a problem reading the header or skipping the first record
      * @throws CSVException Thrown on invalid CSV input data.
+     * @throws NullPointerException if {@code inputStream} is {@code null}.
      * @since 1.5
      */
     public static CSVParser parse(final InputStream inputStream, final Charset charset, final CSVFormat format)
@@ -415,6 +460,15 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
         return parse(new InputStreamReader(inputStream, Charsets.toCharset(charset)), format);
     }
 
+    /**
+     * Opens an input stream and attempts to close it if parser construction fails.
+     *
+     * @param supplier The source of the input stream.
+     * @param charset The decoding charset, or {@code null} for the default charset.
+     * @param format The CSV format, or {@code null} for {@link CSVFormat#DEFAULT}.
+     * @return A parser that owns the input stream.
+     * @throws IOException If opening the stream or initializing the parser fails.
+     */
     private static CSVParser parse(final IOSupplier<InputStream> supplier, final Charset charset, final CSVFormat format) throws IOException {
         Objects.requireNonNull(supplier, "supplier");
         final InputStream inputStream = supplier.get();
@@ -428,7 +482,11 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
     }
 
     /**
-     * Creates and returns a parser for the given {@link Path}, which the caller MUST close.
+     * Creates a parser for the given {@link Path}.
+     *
+     * <p>
+     * Call {@link #close()} on the parser to close the underlying stream, even after reading all records.
+     * </p>
      *
      * <p>
      * If parser initialization fails, an attempt is made to close the internally opened input. The initialization I/O exception, runtime exception,
@@ -442,8 +500,7 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
      * @param format
      *            the CSVFormat used for CSV parsing, {@code null} maps to {@link CSVFormat#DEFAULT}.
      * @return A new parser
-     * @throws IllegalArgumentException
-     *             If the parameters of the format are inconsistent.
+     * @throws IllegalArgumentException If the format settings are inconsistent or the header contains missing or duplicate names prohibited by the format.
      * @throws IOException
      *             If an I/O error occurs
      * @throws CSVException Thrown on invalid CSV input data.
@@ -457,16 +514,11 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
     }
 
     /**
-     * Creates a CSV parser using the given {@link CSVFormat}
+     * Creates a parser for the given reader.
      *
      * <p>
-     * If you do not read all records from the given {@code reader}, you should call {@link #close()} on the parser,
-     * unless you close the {@code reader}.
-     * </p>
-     *
-     * <p>
-     * If construction fails, the caller retains responsibility for closing the supplied input. After successful construction, closing the parser closes
-     * the input.
+     * Call {@link #close()} on the parser to close the reader, even after reading all records.
+     * If parser construction fails, the caller remains responsible for closing the reader.
      * </p>
      *
      * @param reader
@@ -474,11 +526,11 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
      * @param format
      *            the CSVFormat used for CSV parsing, {@code null} maps to {@link CSVFormat#DEFAULT}.
      * @return A new CSVParser configured with the given reader and format.
-     * @throws IllegalArgumentException
-     *             If the parameters of the format are inconsistent or if either reader or format are null.
+     * @throws IllegalArgumentException If the format settings are inconsistent or the header contains missing or duplicate names prohibited by the format.
      * @throws IOException
      *             If there is a problem reading the header or skipping the first record
      * @throws CSVException Thrown on invalid CSV input data.
+     * @throws NullPointerException if {@code reader} is {@code null}.
      * @since 1.5
      */
     public static CSVParser parse(final Reader reader, final CSVFormat format) throws IOException {
@@ -493,8 +545,7 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
      * @param format
      *            the CSVFormat used for CSV parsing, {@code null} maps to {@link CSVFormat#DEFAULT}.
      * @return A new parser
-     * @throws IllegalArgumentException
-     *             If the parameters of the format are inconsistent.
+     * @throws IllegalArgumentException If the format settings are inconsistent or the header contains missing or duplicate names prohibited by the format.
      * @throws IOException
      *             If an I/O error occurs
      * @throws CSVException Thrown on invalid CSV input data.
@@ -506,11 +557,10 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
     }
 
     /**
-     * Creates and returns a parser for the given URL, which the caller MUST close.
+     * Creates a parser for the given {@link URL}.
      *
      * <p>
-     * If you do not read all records from the given {@code url}, you should call {@link #close()} on the parser, unless
-     * you close the {@code url}.
+     * Call {@link #close()} on the parser to close the underlying stream, even after reading all records.
      * </p>
      *
      * <p>
@@ -525,8 +575,7 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
      * @param format
      *            the CSVFormat used for CSV parsing, {@code null} maps to {@link CSVFormat#DEFAULT}.
      * @return A new parser
-     * @throws IllegalArgumentException
-     *             If the parameters of the format are inconsistent.
+     * @throws IllegalArgumentException If the format settings are inconsistent or the header contains missing or duplicate names prohibited by the format.
      * @throws IOException
      *             If an I/O error occurs
      * @throws CSVException Thrown on invalid CSV input data.
@@ -537,16 +586,34 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
         return parse(url::openStream, charset, format);
     }
 
+    /**
+     * Comments preceding the header record, or {@code null} if none were read.
+     */
     private String headerComment;
 
+    /**
+     * Comments after the last record, or {@code null} if none were read.
+     */
     private String trailerComment;
 
+    /**
+     * The format used to parse the input.
+     */
     private final CSVFormat format;
 
+    /**
+     * The header names and column positions for this input.
+     */
     private final Headers headers;
 
+    /**
+     * The lexer that reads fields and records from the input.
+     */
     private final Lexer lexer;
 
+    /**
+     * The iterator shared by calls to {@link #iterator()}.
+     */
     private final CSVRecordIterator csvRecordIterator;
 
     /** Whether record conversion can proceed without knowing which fields were quoted. */
@@ -575,6 +642,9 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
      */
     private final long characterOffset;
 
+    /**
+     * The token reused when reading a record one field at a time.
+     */
     private final Token reusableToken = new Token();
 
     /**
@@ -610,16 +680,16 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
      * Constructs a new instance using the given {@link CSVFormat}.
      *
      * <p>
-     * If you do not read all records from the given {@code reader}, you should call {@link #close()} on the parser,
-     * unless you close the {@code reader}.
+     * Call {@link #close()} on the parser to close the reader, even after reading all records.
+     * If parser construction fails, the caller remains responsible for closing the reader.
      * </p>
      *
      * @param reader
      *            a Reader containing CSV-formatted input. Must not be null.
      * @param format
      *            the CSVFormat used for CSV parsing. Must not be null.
-     * @throws IllegalArgumentException
-     *             If the parameters of the format are inconsistent or if either reader or format are null.
+     * @throws IllegalArgumentException If the format settings are inconsistent or the header contains missing or duplicate names prohibited by the format.
+     * @throws NullPointerException If {@code reader} or {@code format} is {@code null}.
      * @throws IOException
      *             If there is a problem reading the header or skipping the first record
      * @throws CSVException Thrown on invalid CSV input data.
@@ -634,8 +704,8 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
      * Constructs a new instance using the given {@link CSVFormat}.
      *
      * <p>
-     * If you do not read all records from the given {@code reader}, you should call {@link #close()} on the parser,
-     * unless you close the {@code reader}.
+     * Call {@link #close()} on the parser to close the reader, even after reading all records.
+     * If parser construction fails, the caller remains responsible for closing the reader.
      * </p>
      *
      * @param reader
@@ -646,8 +716,8 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
      *            Lexer offset when the parser does not start parsing at the beginning of the source.
      * @param recordNumber
      *            The next record number to assign.
-     * @throws IllegalArgumentException
-     *             If the parameters of the format are inconsistent or if either the reader or format is null.
+     * @throws IllegalArgumentException If the format settings are inconsistent or the header contains missing or duplicate names prohibited by the format.
+     * @throws NullPointerException If {@code reader} or {@code format} is {@code null}.
      * @throws IOException
      *             if there is a problem reading the header or skipping the first record
      * @throws CSVException on invalid input.
@@ -666,6 +736,11 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
         // @formatter:off
     }
 
+    /**
+     * Adds the converted field value, omitting the final unquoted empty field when trailing delimiters are enabled.
+     *
+     * @param lastRecord Whether this token ends the current record.
+     */
     private void addRecordValue(final boolean lastRecord) {
         final String input = format.trim(reusableToken.content.toString());
         // Only drop the empty field produced by an actual trailing delimiter. A quoted empty
@@ -677,10 +752,9 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
     }
 
     /**
-     * Closes resources.
+     * Closes this parser and its underlying reader.
      *
-     * @throws IOException
-     *             If an I/O error occurs
+     * @throws IOException If an I/O error occurs.
      */
     @Override
     public void close() throws IOException {
@@ -705,6 +779,11 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
         }
     }
 
+    /**
+     * Creates a header map using the format's case sensitivity for header names.
+     *
+     * @return An empty map from header names to column indexes.
+     */
     private Map<String, Integer> createEmptyHeaderMap() {
         return format.getIgnoreHeaderCase() ?
                 new TreeMap<>(String.CASE_INSENSITIVE_ORDER) :
@@ -714,8 +793,9 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
     /**
      * Creates the name to index mapping if the format defines a header.
      *
-     * @return null if the format has no header.
-     * @throws IOException Thrown if there is a problem reading the header or skipping the first record
+     * @return The header information, with a {@code null} header map if the format has no header.
+     * @throws IllegalArgumentException If the header contains missing or duplicate names prohibited by the format.
+     * @throws IOException If there is a problem reading the header or skipping the first record.
      * @throws CSVException on invalid input.
      */
     private Headers createHeaders() throws IOException {
@@ -937,9 +1017,9 @@ public final class CSVParser implements Iterable<CSVRecord>, Closeable {
      * Checks whether there is a header comment.
      * The header comment appears before the header record.
      * Note that if the parser's format has been given an explicit header
-     * (with {@link CSVFormat.Builder#setHeader(String... )} or another overload)
+     * (with {@link CSVFormat.Builder#setHeader(String...)} or another overload)
      * and the header record is not being skipped
-     * ({@link CSVFormat.Builder#setSkipHeaderRecord} is false) then any initial comments
+     * ({@link CSVFormat#getSkipHeaderRecord()} returns {@code false}) then any initial comments
      * will be associated with the first record, not the header.
      *
      * @return true if this parser has seen a header comment, false otherwise

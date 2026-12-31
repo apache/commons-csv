@@ -30,6 +30,9 @@ import java.util.IllegalFormatException;
  */
 public class CSVException extends IOException {
 
+    /**
+     * The serialization version identifier.
+     */
     private static final long serialVersionUID = 1L;
 
     /**

@@ -33,7 +33,14 @@ import org.apache.commons.io.IOUtils;
  */
 final class Lexer implements Closeable {
 
+    /**
+     * A carriage return as a line separator.
+     */
     private static final String CR_STRING = Character.toString(Constants.CR);
+
+    /**
+     * A line feed as a line separator.
+     */
     private static final String LF_STRING = Character.toString(Constants.LF);
 
     /** Immutable values for single-character ASCII fields, independent of the parsed input. */
@@ -45,17 +52,47 @@ final class Lexer implements Closeable {
         }
     }
 
+    /**
+     * The sequence of characters separating fields.
+     */
     private final char[] delimiter;
 
     /** Delimiter text following the first escape, with escapes between the remaining characters. */
     private final char[] escapedDelimiter;
 
+    /**
+     * The escape character, or {@link Constants#UNDEFINED} if disabled.
+     */
     private final int escape;
+
+    /**
+     * The quote character, or {@link Constants#UNDEFINED} if disabled.
+     */
     private final int quoteChar;
+
+    /**
+     * The comment marker, or {@link Constants#UNDEFINED} if disabled.
+     */
     private final int commentStart;
+
+    /**
+     * Whether to ignore whitespace around unquoted fields and before opening quotes.
+     */
     private final boolean ignoreSurroundingSpaces;
+
+    /**
+     * Whether to skip empty input lines.
+     */
     private final boolean ignoreEmptyLines;
+
+    /**
+     * Whether to accept the end of the input inside a quoted field.
+     */
     private final boolean lenientEof;
+
+    /**
+     * Whether to retain characters between a closing quote and the end of the field.
+     */
     private final boolean trailingData;
 
     /** Whether the record scan must check for escapes or surrounding whitespace. */
@@ -66,13 +103,26 @@ final class Lexer implements Closeable {
 
     /** The buffered reader. */
     private final ExtendedBufferedReader reader;
+
+    /**
+     * The first line separator recognized by the lexer, or {@code null} if none has been seen.
+     */
     private String firstEol;
 
+    /**
+     * Whether the last field ended with a delimiter, so an immediate end of input implies an empty field.
+     */
     private boolean isLastTokenDelimiter;
 
     /** First escape found by the record scan in the next unconsumed field, or -1. */
     private int pendingEscape = -1;
 
+    /**
+     * Creates a lexer for the given input and CSV format.
+     *
+     * @param format The rules for recognizing fields, records, and comments.
+     * @param reader The buffered input to read.
+     */
     Lexer(final CSVFormat format, final ExtendedBufferedReader reader) {
         this.reader = reader;
         this.delimiter = format.getDelimiterCharArray();
@@ -244,14 +294,30 @@ final class Lexer implements Closeable {
         return reader.getLineNumber();
     }
 
+    /**
+     * Gets the first line separator recognized by the lexer.
+     *
+     * @return The line separator, or {@code null} if none has been seen.
+     */
     String getFirstEol() {
         return firstEol;
     }
 
+    /**
+     * Tests whether the underlying reader is closed.
+     *
+     * @return {@code true} if the reader is closed.
+     */
     boolean isClosed() {
         return reader.isClosed();
     }
 
+    /**
+     * Tests whether the character matches the comment marker.
+     *
+     * @param ch The character to test.
+     * @return {@code true} if the character matches the comment marker.
+     */
     boolean isCommentStart(final int ch) {
         return ch == commentStart;
     }
@@ -290,6 +356,7 @@ final class Lexer implements Closeable {
     /**
      * Tests if the given character indicates the end of the file.
      *
+     * @param ch The character to test.
      * @return true if the given character indicates the end of the file.
      */
     boolean isEndOfFile(final int ch) {
@@ -299,6 +366,7 @@ final class Lexer implements Closeable {
     /**
      * Tests if the given character is the escape character.
      *
+     * @param ch The character to test.
      * @return true if the given character is the escape character.
      */
     boolean isEscape(final int ch) {
@@ -308,7 +376,9 @@ final class Lexer implements Closeable {
     /**
      * Tests for and consumes an escaped delimiter after the initial escape character.
      *
-     * For example, for delimiter "[|]" and escape '!', return true if the next characters constitute "![!|!]".
+     * <p>
+     * For example, if the delimiter is {@code [|]} and the escape character is {@code !}, the escaped delimiter is {@code ![!|!]}.
+     * </p>
      *
      * @return true if the next characters constitute an escape delimiter.
      * @throws IOException If an I/O error occurs.
@@ -317,10 +387,22 @@ final class Lexer implements Closeable {
         return delimiter.length == 1 ? reader.consumeDelimiter(delimiter[0]) : reader.consumeDelimiter(escapedDelimiter, 0);
     }
 
+    /**
+     * Tests whether the character is an escape character, quote character, or comment marker.
+     *
+     * @param ch The character to test.
+     * @return {@code true} if the character has one of these roles.
+     */
     private boolean isMetaChar(final int ch) {
         return ch == escape || ch == quoteChar || ch == commentStart;
     }
 
+    /**
+     * Tests whether the character matches the quote character.
+     *
+     * @param ch The character to test.
+     * @return {@code true} if the character matches the quote character.
+     */
     boolean isQuoteChar(final int ch) {
         return ch == quoteChar;
     }
@@ -419,6 +501,12 @@ final class Lexer implements Closeable {
         return token;
     }
 
+    /**
+     * Converts an optional character to the integer used by the lexer.
+     *
+     * @param c The configured character, or {@code null} to disable it.
+     * @return The character value, or {@link Constants#UNDEFINED} if disabled.
+     */
     private int nullToDisabled(final Character c) {
         return c == null ? Constants.UNDEFINED : c.charValue(); // Explicit unboxing
     }
@@ -489,16 +577,14 @@ final class Lexer implements Closeable {
      * Parses an encapsulated token.
      * <p>
      * Encapsulated tokens are surrounded by the given encapsulating string. The encapsulator itself might be included
-     * in the token using a doubling syntax (as "", '') or using escaping (as in \", \'). Whitespaces before and after
-     * an encapsulated token is ignored. The token is finished when one of the following conditions becomes true:
+     * in the token using a doubling syntax (as "", '') or using escaping (as in \", \'). After the closing encapsulator,
+     * the lexer skips whitespace or retains trailing data if enabled. The token type depends on what ends the field.
      * </p>
      * <ul>
-     * <li>An unescaped encapsulator has been reached and is followed by optional whitespace then:</li>
-     * <ul>
-     * <li>delimiter (TOKEN)</li>
-     * <li>end of line (EORECORD)</li>
+     * <li>{@code TOKEN} for a delimiter.</li>
+     * <li>{@code EORECORD} for a line ending.</li>
+     * <li>{@code EOF} for the end of the stream. Lenient EOF allows the stream to end before the closing encapsulator.</li>
      * </ul>
-     * <li>end of stream has been reached (EOF)</li> </ul>
      *
      * @param token
      *            the current token
@@ -707,9 +793,11 @@ final class Lexer implements Closeable {
     }
 
     /**
-     * Greedily accepts \n, \r and \r\n This checker consumes silently the second control-character...
+     * Recognizes CR, LF, and CRLF line endings, consuming the LF after a CR.
      *
-     * @return true if the given or next character is a line-terminator.
+     * @param ch The character just read.
+     * @return {@code true} if the character is CR or LF.
+     * @throws IOException If looking ahead or consuming the LF fails.
      */
     boolean readEndOfLine(final int ch) throws IOException {
         // check if we have \r\n...
@@ -779,6 +867,11 @@ final class Lexer implements Closeable {
         }
     }
 
+    /**
+     * Removes trailing whitespace from the buffer in place.
+     *
+     * @param buffer The field content to trim.
+     */
     void trimTrailingSpaces(final StringBuilder buffer) {
         int length = buffer.length();
         while (length > 0 && Character.isWhitespace(buffer.charAt(length - 1))) {

@@ -82,6 +82,9 @@ final class CloseableUtils {
         IOUtils.close(closeable);
     }
 
+    /**
+     * Prevents instantiation.
+     */
     private CloseableUtils() {
         // No instances.
     }

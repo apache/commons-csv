@@ -18,67 +18,64 @@
  */
 
 /**
+ * Reads and writes comma-separated values (CSV) in a variety of formats.
+ *
  * <h2>Apache Commons CSV</h2>
  *
- * <p>CSV are widely used as interfaces to legacy systems or manual data imports.
- *    CSV stands for "Comma Separated Values" (or sometimes "Character Separated
- *    Values"). The CSV data format is defined in
- *    <a href="https://tools.ietf.org/html/rfc4180" target="_blank">RFC 4180</a>
- *    but many dialects exist.</p>
+ * <p>
+ * CSV files are widely used for exchanging data with legacy systems and for manual data imports.
+ * <a href="https://datatracker.ietf.org/doc/html/rfc4180" target="_blank">RFC 4180</a> describes a common CSV format, but many dialects exist.
+ * </p>
  *
- * <p>Common to all file dialects is its basic structure: The CSV data-format
- *    is record-oriented, whereas each record starts on a new textual line. A
- *    record is build of a list of values. Keep in mind that not all records
- *    must have an equal number of values:</p>
+ * <p>
+ * Each record starts on a new line and contains a list of values. Records can have different numbers of values.
+ * </p>
  * <pre>
- *       csv    := records*
- *       record := values*
+ * csv    := record*
+ * record := value*
  * </pre>
  *
- * <p>The following list contains the CSV aspects the Commons CSV parser supports:</p>
+ * <p>
+ * The Commons CSV parser supports the following features.
+ * </p>
  * <dl>
- *   <dt>Separators (for lines)</dt>
- *   <dd>The record separators are hardcoded and cannot be changed. The must be '\r', '\n', or '\r\n'.</dd>
+ *   <dt>Record separators</dt>
+ *   <dd>The parser recognizes {@code \r}, {@code \n}, and {@code \r\n}.</dd>
  *
- *   <dt>Delimiter (for values)</dt>
- *   <dd>The delimiter for values is freely configurable (default ',').</dd>
+ *   <dt>Field delimiters</dt>
+ *   <dd>The default delimiter is a comma ({@code ,}). You can configure a different delimiter.</dd>
  *
  *   <dt>Comments</dt>
- *   <dd>Some CSV dialects support a simple comment syntax. A comment is a record
- *       which must start with a designated character (the commentStarter). A record
- *       of this kind is treated as a comment and gets removed from the input (default none)</dd>
+ *   <dd>The parser recognizes a configured comment marker only at the start of a record. Inside a multiline quoted field, the marker is part of the value.</dd>
  *
  *   <dt>Encapsulator</dt>
- *  <dd>Two encapsulator characters (default '"') are used to enclose -&gt; complex values.</dd>
+ *   <dd>The quote character encloses complex values. The default is a double quote ({@code "}).</dd>
  *
  *   <dt>Simple values</dt>
- *   <dd>A simple value consists of all characters (except the delimiter) until
- *       (but not including) the next delimiter or a record terminator. Optionally
- *       all surrounding whitespaces of a simple value can be ignored (default: true).</dd>
+ *   <dd>An unquoted value ends at the next unescaped delimiter or record separator. The parser can ignore surrounding whitespace.</dd>
  *
  *   <dt>Complex values</dt>
- *   <dd>Complex values are encapsulated within a pair of the defined encapsulator characters.
- *       The encapsulator itself must be escaped or doubled when used inside complex values.
- *       Complex values preserve all kinds of formatting (including newlines -&gt; multiline-values)</dd>
+ *   <dd>Quoted values can contain delimiters and line breaks. Escape or double a quote character to include it in the value.</dd>
  *
- *  <dt>Empty line skipping</dt>
- *   <dd>Optionally empty lines in CSV files can be skipped.
- *       Otherwise, empty lines will return a record with a single empty value.</dd>
+ *   <dt>Empty lines</dt>
+ *   <dd>The parser can skip empty lines or return a record with a single empty value.</dd>
  * </dl>
  *
- * <p>In addition to individually defined dialects, two predefined dialects (strict-csv, and excel-csv)
- *    can be set directly.</p> <!-- TODO fix -->
+ * <p>
+ * You can customize a {@link CSVFormat} or use a predefined format such as {@link CSVFormat#DEFAULT} in the following example.
+ * </p>
  *
- * <p>Example usage:</p>
- * <blockquote><pre>
+ * <pre>
  * Reader in = new StringReader("a,b,c");
- * for (CSVRecord record : CSVFormat.DEFAULT.parse(in)) {
- *     for (String field : record) {
- *         System.out.print("\"" + field + "\", ");
+ * try (CSVParser parser = CSVFormat.DEFAULT.parse(in)) {
+ *     for (CSVRecord record : parser) {
+ *         for (String field : record) {
+ *             System.out.print("\"" + field + "\", ");
+ *         }
+ *         System.out.println();
  *     }
- *     System.out.println();
  * }
- * </pre></blockquote>
+ * </pre>
  */
 
 package org.apache.commons.csv;

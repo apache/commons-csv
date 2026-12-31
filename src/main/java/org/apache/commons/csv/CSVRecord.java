@@ -43,6 +43,9 @@ import java.util.stream.Stream;
  */
 public final class CSVRecord implements Serializable, Iterable<String> {
 
+    /**
+     * The serialization version identifier.
+     */
     private static final long serialVersionUID = 1L;
 
     /**
@@ -68,6 +71,16 @@ public final class CSVRecord implements Serializable, Iterable<String> {
     /** The parser that originates this record. This is not serialized. */
     private final transient CSVParser parser;
 
+    /**
+     * Creates a record from the fields read by the parser.
+     *
+     * @param parser The originating parser.
+     * @param values The field values, or {@code null} for an empty record.
+     * @param comment The preceding comments, or {@code null} if there are none.
+     * @param recordNumber The number assigned to this record.
+     * @param characterPosition The starting character position in the input.
+     * @param bytePosition The starting byte position in the input.
+     */
     CSVRecord(final CSVParser parser, final String[] values,  final String comment, final long recordNumber,
             final long characterPosition, final long bytePosition) {
         this.recordNumber = recordNumber;
@@ -178,6 +191,11 @@ public final class CSVRecord implements Serializable, Iterable<String> {
         return comment;
     }
 
+    /**
+     * Gets the parser's header map without copying it.
+     *
+     * @return The header map, or {@code null} if the parser or header map is unavailable.
+     */
     private Map<String, Integer> getHeaderMapRaw() {
         return parser == null ? null : parser.getHeaderMapRaw();
     }
@@ -201,7 +219,7 @@ public final class CSVRecord implements Serializable, Iterable<String> {
      * Gets the number of this record in the parsed CSV file.
      *
      * <p>
-     * <strong>NOTE:</strong>If your CSV input has multi-line values, the returned number does not correspond to
+     * <strong>Note:</strong> If your CSV input has multi-line values, the returned number does not correspond to
      * the current line number of the parser that created this record.
      * </p>
      *

@@ -67,29 +67,57 @@ final class ExtendedBufferedReader extends UnsynchronizedReader {
 
     /** Unread characters occupy [next, limit). A mark retains characters before next across refills. */
     private char[] buffer = new char[IOUtils.DEFAULT_BUFFER_SIZE];
+
+    /**
+     * Index of the next unread character in the buffer.
+     */
     private int next;
+
+    /**
+     * Index immediately after the last buffered character.
+     */
     private int limit;
+
+    /**
+     * Buffer index to restore on reset, or {@code -1} if the mark is invalid or unset.
+     */
     private int mark = -1;
+
+    /**
+     * Read-ahead limit used to decide whether to retain the mark when refilling the buffer.
+     */
     private int markLimit;
 
     /** The last char returned */
     private int lastChar = UNDEFINED;
 
+    /**
+     * Last character read at the time of the mark.
+     */
     private int lastCharMark = UNDEFINED;
 
     /** The count of EOLs (CR/LF/CRLF) seen so far */
     private long lineNumber;
 
+    /**
+     * Line count saved at the mark.
+     */
     private long lineNumberMark;
 
     /** The position, which is the number of characters read so far */
     private long position;
 
+    /**
+     * Character position saved at the mark.
+     */
     private long positionMark;
 
     /** The number of bytes read so far. */
     private long bytesRead;
 
+    /**
+     * Byte count saved at the mark.
+     */
     private long bytesReadMark;
 
     /** Counts UTF-8 bytes directly, without allocating encoder buffers for every character. */
@@ -112,6 +140,8 @@ final class ExtendedBufferedReader extends UnsynchronizedReader {
 
     /**
      * Constructs a new instance using the default buffer size.
+     *
+     * @param reader The underlying reader.
      */
     ExtendedBufferedReader(final Reader reader) {
         this(reader, null, false);
@@ -326,6 +356,19 @@ final class ExtendedBufferedReader extends UnsynchronizedReader {
         return this.bytesRead;
     }
 
+    /**
+     * Gets the encoded byte count for a range of characters.
+     *
+     * <p>
+     * If the range starts with a low surrogate, the last character read must be its matching high surrogate.
+     * </p>
+     *
+     * @param buf The character buffer.
+     * @param offset The index of the first character to count.
+     * @param length The number of characters to count.
+     * @return The number of bytes to add to the current byte position.
+     * @throws CharacterCodingException If a character cannot be encoded.
+     */
     private long getEncodedCharLength(final char[] buf, final int offset, final int length) throws CharacterCodingException {
         long len = 0;
         int previous = lastChar;
@@ -337,34 +380,33 @@ final class ExtendedBufferedReader extends UnsynchronizedReader {
     }
 
     /**
-     * Gets the byte length of the given character based on the original Unicode specification, which defined characters as fixed-width 16-bit entities.
-     * <p>
-     * The Unicode characters are divided into two main ranges:
-     * <ul>
-     * <li><strong>U+0000 to U+FFFF (Basic Multilingual Plane, BMP):</strong>
-     * <ul>
-     * <li>Represented using a single 16-bit {@code char}.</li>
-     * <li>Includes UTF-8 encodings of 1-byte, 2-byte, and some 3-byte characters.</li>
-     * </ul>
-     * </li>
-     * <li><strong>U+10000 to U+10FFFF (Supplementary Characters):</strong>
-     * <ul>
-     * <li>Represented as a pair of {@code char}s:</li>
-     * <li>The first {@code char} is from the high-surrogates range (\uD800-\uDBFF).</li>
-     * <li>The second {@code char} is from the low-surrogates range (\uDC00-\uDFFF).</li>
-     * <li>Includes UTF-8 encodings of some 3-byte characters and all 4-byte characters.</li>
-     * </ul>
-     * </li>
-     * </ul>
+     * Gets the encoded byte count for the current character using the last character read.
      *
-     * @param current The current character to process.
-     * @return The byte length of the character.
-     * @throws CharacterCodingException if the character cannot be encoded.
+     * <p>
+     * A supplementary character consists of a high surrogate (U+D800 to U+DBFF) followed by a low surrogate (U+DC00 to U+DFFF) in UTF-16.
+     * The reader counts the bytes for the pair when it reads the low surrogate. In UTF-8, the pair encodes to four bytes.
+     * </p>
+     *
+     * @param current The current UTF-16 code unit.
+     * @return The byte count for the character or completed surrogate pair, or zero for a high surrogate.
+     * @throws CharacterCodingException If the character cannot be encoded or a low surrogate has no matching high surrogate.
      */
     private int getEncodedCharLength(final int current) throws CharacterCodingException {
         return getEncodedCharLength(lastChar, current);
     }
 
+    /**
+     * Gets the number of encoded bytes to count for the current character.
+     *
+     * <p>
+     * A high surrogate contributes no bytes until the following low surrogate completes the pair.
+     * </p>
+     *
+     * @param previous The preceding character, or {@link Constants#UNDEFINED} at the start of the input.
+     * @param current The character to count.
+     * @return The byte count for the character or completed surrogate pair, or zero for a high surrogate.
+     * @throws CharacterCodingException If the character cannot be encoded or a low surrogate has no matching high surrogate.
+     */
     private int getEncodedCharLength(final int previous, final int current) throws CharacterCodingException {
         final char cChar = (char) current;
         final char lChar = (char) previous;

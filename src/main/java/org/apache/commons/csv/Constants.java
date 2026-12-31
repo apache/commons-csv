@@ -24,10 +24,19 @@ package org.apache.commons.csv;
  */
 final class Constants {
 
+    /**
+     * The backslash character.
+     */
     static final char BACKSLASH = '\\';
 
+    /**
+     * The backspace character.
+     */
     static final char BACKSPACE = '\b';
 
+    /**
+     * The comma delimiter.
+     */
     static final String COMMA = ",";
 
     /**
@@ -35,19 +44,37 @@ final class Constants {
      */
     static final char COMMENT = '#';
 
+    /**
+     * The carriage return character.
+     */
     static final char CR = '\r';
 
     /** RFC 4180 defines line breaks as CRLF. */
     static final String CRLF = "\r\n";
 
+    /**
+     * The double quote character.
+     */
     static final Character DOUBLE_QUOTE_CHAR = Character.valueOf('"');  // Explicit boxing is intentional.
 
+    /**
+     * The empty string.
+     */
     static final String EMPTY = "";
 
+    /**
+     * A shared empty array of strings.
+     */
     static final String[] EMPTY_STRING_ARRAY = {};
 
+    /**
+     * The form feed character.
+     */
     static final char FF = '\f';
 
+    /**
+     * The line feed character.
+     */
     static final char LF = '\n';
 
     /**
@@ -65,15 +92,27 @@ final class Constants {
      */
     static final String PARAGRAPH_SEPARATOR = "\u2029";
 
+    /**
+     * The vertical bar delimiter.
+     */
     static final char PIPE = '|';
 
     /** ASCII record separator. */
     static final char RS = 30;
 
+    /**
+     * The space character.
+     */
     static final char SP = ' ';
 
+    /**
+     * The {@code \N} marker for SQL null values.
+     */
     static final String SQL_NULL_STRING = "\\N";
 
+    /**
+     * The horizontal tab character.
+     */
     static final char TAB = '\t';
 
     /** Undefined state for the lookahead char. */
