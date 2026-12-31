@@ -42,62 +42,55 @@
   <body>
     <release version="1.15.0" date="YYYY-MM-DD" description="This is a feature and maintenance release. Java 8 or later is required.">
       <!-- FIX -->
-      <action type="fix" issue="CSV-320" dev="aherbert" due-to="Jan Burkhardt">Remove Spotbugs dependency and use exclude-filter instead #564.</action>
-      <action type="fix" dev="ggregory" due-to="Cassio Santos">Remove broken website link #577.</action>
+      <action type="fix" issue="CSV-320" dev="aherbert" due-to="Jan Burkhardt">Replace the optional spotbugs-annotations dependency with a SpotBugs exclusion filter (#564).</action>
+      <action type="fix" dev="ggregory" due-to="Cassio Santos">Remove a broken website link (#577).</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Fix Apache RAT plugin console warnings.</action>
-      <action type="fix" dev="ggregory" due-to="Indy, Gary Gregory">[Javadoc] Clarify behavior of deprecated CSVFormat#withFirstRecordAsHeader() #2413.</action>
-      <action type="fix" dev="ggregory" due-to="Ruiqi Dong, Gary Gregory" issue="CSV-321">CSVFormat.equals()/hashCode() ignores maxRows (#600).</action>
-      <action type="fix" dev="ggregory" due-to="Ruiqi Dong, Gary Gregory" issue="CSV-323">ExtendedBufferedReader byte tracking leads to an incorrect CSVRecord.getBytePosition() (#601).</action>
-      <action type="fix" dev="ggregory" due-to="Ruiqi Dong, Gary Gregory" issue="CSV-322">CSVFormat.Builder.setQuote() does not refresh quotedNullString (#2447).</action>
-      <action type="fix" dev="ggregory" due-to="Ruiqi Dong, Gary Gregory" issue="CSV-324">Lexer.isDelimiter() accepts a partial multi-character delimiter at EOF (#603).</action>
-      <action type="fix" dev="ggregory" due-to="Ruiqi Dong, Gary Gregory" issue="CSV-325">CSVParser applies characterOffset to bytePosition (#604).</action>
-      <action type="fix" dev="ggregory" due-to="Ruiqi Dong, Gary Gregory" issue="CSV-326">CSVPrinter Reader printing with quote and escape can emit CSV that its parser cannot read back.</action>
-      <action type="fix" dev="ggregory" due-to="Ruiqi Dong, Gary Gregory" issue="CSV-327">CSVParser applies maxRows to record numbers instead of rows produced when setRecordNumber(...) is used.</action>
-      <action type="fix" dev="ggregory" due-to="Ruiqi Dong, Gary Gregory" issue="CSV-329">CSVParser with trackBytes enabled throws on multi-character delimiters containing supplementary Unicode characters.</action>
-      <action type="fix" dev="ggregory" due-to="Ruiqi Dong, Gary Gregory" issue="CSV-328">CSVFormat.Builder.setNullString(String) can build an invalid quoted null string after setQuote(null).</action>
-      <action type="fix" dev="ggregory" due-to="OldTruckDriver, Gary Gregory" issue="CSV-326">Escape Reader values with quote and escape (#606).</action>
-      <action type="fix" dev="ggregory" due-to="Dexter.k, Gary Gregory">Clear escape delimiter buffer before peek in Lexer.isEscapeDelimiter() (#608, #611).</action>
-      <action type="fix" dev="ggregory" due-to="Dexter.k, Gary Gregory">Escape quote char in printWithEscapes when QuoteMode is NONE (#609).</action>
-      <action type="fix" dev="ggregory" due-to="Dexter.k, Gary Gregory">Quote value starting with comment marker in minimal quote mode (#610).</action>
-      <action type="fix" dev="ggregory" due-to="Dexter.k, Gary Gregory">Escape leading comment marker in printWithEscapes (#614).</action>
-      <action type="fix" dev="ggregory" due-to="Dexter.k, Gary Gregory">Skip byte counting at EOF in ExtendedBufferedReader.read (#615).</action>
-      <action type="fix" dev="ggregory" due-to="Dexter.k, Gary Gregory">Keep quoted empty trailing field with trailingDelimiter (#616).</action>
-      <action type="fix" dev="ggregory" due-to="Dexter.k, Gary Gregory">Evaluate isDelimiter once in nextToken whitespace skip (#618).</action>
-      <action type="fix" dev="ggregory" due-to="Dexter.k, Gary Gregory">Quote value ending with multi-character delimiter prefix (#620).</action>
-      <action type="fix" dev="ggregory" due-to="Dexter.k, Gary Gregory">Quote value with leading or trailing Unicode whitespace (#621).</action>
-      <action type="fix" dev="ggregory" due-to="Naveed Khan, Gary Gregory">Exclude byte-order mark from ExtendedBufferedReader byte counting (#622).</action>
-      <action type="fix" dev="ggregory" due-to="Naveed Khan, Gary Gregory">Skip trailing delimiter on comment lines in printComment (#623).</action>
-      <action type="fix" dev="ggregory" due-to="Gary Gregory, Naveed Khan">Fix SpotBugs 4.10.3 USO_UNSAFE_METHOD_SYNCHRONIZATION in CSVFormat print methods (#624).</action>
-      <action type="fix" dev="ggregory" due-to="Gary Gregory, Naveed Khan">Count rows produced instead of getRow() in printRecords(ResultSet) (#627).</action>
-      <action type="fix" dev="ggregory" due-to="Gary Gregory, saleem malik">Fill the lookahead buffer on short reads from a chunked source (#625).</action>
-      <action type="fix" dev="ggregory" due-to="Gary Gregory, Naveed Khan">Handle null name in CSVRecord accessors under ignoreHeaderCase (#628).</action>
-      <action type="fix" dev="ggregory" due-to="Gary Gregory, Naveed Khan">Quote null value that starts a record in minimal quote mode (#629).</action>
-      <action type="fix" dev="ggregory" due-to="Gary Gregory, Naveed Khan">Close the stream parse(Path) and parse(URL) open on construction failure (#630).</action>
-      <action type="fix" dev="ggregory" due-to="Gary Gregory, Naveed Khan">Fix quadratic CSVFormat.printWithEscapes(Reader) delimiter look-ahead (#631).</action>
-      <action type="fix" dev="ggregory" due-to="Gary Gregory">General Javadoc improvements.</action>
+      <action type="fix" dev="ggregory" due-to="Auke te Winkel, Makarand Milind Hinge, Gary Gregory" issue="CSV-268">Clarify in the Javadoc that the deprecated CSVFormat.withFirstRecordAsHeader() resets previously configured headers (#598).</action>
+      <action type="fix" dev="ggregory" due-to="Ruiqi Dong, Gary Gregory" issue="CSV-321">Include maxRows in CSVFormat.equals(Object) and hashCode() (#600).</action>
+      <action type="fix" dev="ggregory" due-to="Ruiqi Dong, Gary Gregory" issue="CSV-323">Correct CSVRecord.getBytePosition() when parsing multi-character delimiters (#601).</action>
+      <action type="fix" dev="ggregory" due-to="Ruiqi Dong, Gary Gregory" issue="CSV-322">Refresh the quoted null marker when CSVFormat.Builder changes the quote character (#602).</action>
+      <action type="fix" dev="ggregory" due-to="Ruiqi Dong, Naveed Khan, Gary Gregory" issue="CSV-324">Preserve partial multi-character delimiters at the end of input, including after an earlier mismatch (#603, #611).</action>
+      <action type="fix" dev="ggregory" due-to="Ruiqi Dong, Gary Gregory" issue="CSV-326">Double embedded quotes and escape characters when printing quoted Reader values so the parser can read them back correctly (#606).</action>
+      <action type="fix" dev="ggregory" due-to="Ruiqi Dong, Gary Gregory" issue="CSV-327">Apply maxRows to the number of records returned by CSVParser regardless of the starting record number (#607).</action>
+      <action type="fix" dev="ggregory" due-to="Ruiqi Dong, digi-scrypt, Gary Gregory" issue="CSV-329">Handle supplementary Unicode characters in multi-character delimiters when tracking byte positions (#613). Test byte offsets with a four-byte UTF-8 character in the delimiter (#605).</action>
+      <action type="fix" dev="ggregory" due-to="Ruiqi Dong, Gary Gregory" issue="CSV-328">Build the quoted null marker correctly when CSVFormat.Builder.setNullString(String) follows setQuote(null) (#612).</action>
+      <action type="fix" dev="ggregory" due-to="Naveed Khan, Gary Gregory">Preserve partial escaped multi-character delimiters at the end of input (#608).</action>
+      <action type="fix" dev="ggregory" due-to="Naveed Khan, Gary Gregory">Escape the configured quote character when printing with QuoteMode.NONE (#609).</action>
+      <action type="fix" dev="ggregory" due-to="Naveed Khan, Gary Gregory">Quote values that start with the comment marker in minimal quote mode (#610).</action>
+      <action type="fix" dev="ggregory" due-to="Naveed Khan, Gary Gregory">Escape a leading comment marker when printing without quotes (#614).</action>
+      <action type="fix" dev="ggregory" due-to="Naveed Khan, Gary Gregory">Stop counting bytes at the end of input (#615).</action>
+      <action type="fix" dev="ggregory" due-to="Naveed Khan, Gary Gregory">Preserve a quoted empty final field when trailingDelimiter is enabled (#616).</action>
+      <action type="fix" dev="ggregory" due-to="Naveed Khan, Gary Gregory">Preserve an empty field before a multi-character delimiter that starts with whitespace when ignoring surrounding spaces (#618).</action>
+      <action type="fix" dev="ggregory" due-to="Naveed Khan, Gary Gregory">Quote values that end with a prefix of a multi-character delimiter when the field boundary would be ambiguous (#620).</action>
+      <action type="fix" dev="ggregory" due-to="Naveed Khan, Gary Gregory">Quote values with leading or trailing Unicode whitespace in minimal quote mode (#621).</action>
+      <action type="fix" dev="ggregory" due-to="Naveed Khan, Gary Gregory">Avoid counting the byte-order mark repeatedly when tracking byte positions in encodings such as UTF-16 (#622).</action>
+      <action type="fix" dev="ggregory" due-to="Naveed Khan, Gary Gregory">Omit the trailing delimiter when printing comment lines (#623).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory, Naveed Khan">Use a private lock for CSVFormat.print(Object, Appendable, boolean), println(Appendable), and printRecord(Appendable, Object...). Synchronizing on the format no longer blocks these calls (#624).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory, Naveed Khan">Honor maxRows in CSVPrinter.printRecords(ResultSet) even when row numbers are unavailable. Stop at the limit without advancing the cursor to the next row (#627).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory, saleem malik">Recognize multi-character delimiters even when the underlying reader returns fewer characters than requested (#625).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory, Naveed Khan">Treat a null header name as unmapped in CSVRecord accessors when ignoreHeaderCase is enabled (#628).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory, Naveed Khan">In minimal quote mode, quote a single null field that would otherwise produce an empty line (#629).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory, Naveed Khan">Close streams opened by CSVParser.parse for paths and URLs if parser initialization fails (#630).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory, Naveed Khan">Avoid quadratic delimiter lookahead when printing Reader values in escape mode (#631).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Improve the Javadoc for CSV formats, parsing, and printing.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory, Naveed Khan">Validate CSVFormat invariants when deserializing (#632).</action>
-      <action type="fix" dev="ggregory" due-to="Gary Gregory, saleem malik">Keep an escaped value that equals the null string (#626).</action>
-      <action type="fix" dev="ggregory" due-to="Gary Gregory">Escape-mode printer and parser mishandles value ending in multi-char delimiter prefix (f001).</action>
-      <action type="fix" dev="ggregory" due-to="Jeff Lenamon, Gary Gregory">Fix Javadoc for CSVPrinter.getRecordCount(): the header record written by the constructor is counted (#633).</action>
-      <action type="fix" dev="ggregory" due-to="agamal026, Gary Gregory">Add tests for line breaks in automatic CSV headers (#640).</action>
-      <action type="fix" dev="ggregory" due-to="Sharang Gupta, Gary Gregory">Add missing @Test to CSVFormatTest.testEqualsSkipHeaderRecord#testEqualsSkipHeaderRecord() (#639).</action>
-      <action type="fix" dev="ggregory" due-to="Mohd Irshad, Gary Gregory">Fix Predefined @see references in CSVFormat (#641).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory, saleem malik">Preserve escaped values that match the configured null string (#626).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Preserve field boundaries in escape mode when a value ends with an escapable prefix of a multi-character delimiter.</action>
+      <action type="fix" dev="ggregory" due-to="Jeff Lenamon, Gary Gregory">Clarify in the Javadoc that CSVPrinter.getRecordCount() includes any header record printed by the constructor (#633).</action>
+      <action type="fix" dev="ggregory" due-to="Mohd Irshad, Gary Gregory">Fix Javadoc links to CSVFormat.Predefined constants (#641).</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Document CSVFormat validation exceptions.</action>
-      <action type="fix" dev="ggregory" due-to="Qiuye Wang, Gary Gregory" issue="CSV-333">Close the CSVPrinter output after a flush failure, preserving the original failure and suppressing distinct close failures.</action>
-      <action type="fix" dev="ggregory" due-to="Gary Gregory">Close internally opened printer outputs when printer construction fails.</action>
-      <action type="fix" dev="ggregory" due-to="Gary Gregory">Close builder-owned input resources when CSVParser initialization fails.</action>
-      <action type="fix" dev="ggregory" due-to="Gary Gregory">Preserve parser initialization failures and close factory-owned streams after errors.</action>
-      <action type="fix" dev="ggregory" due-to="Gary Gregory">Preserve JDBC LOB printing failures when stream cleanup throws the same exception.</action>
-      <action type="fix" dev="ggregory" due-to="Gary Gregory">Preserve binary printing failures when Base64 finalization throws the same exception.</action>
-      <action type="fix" dev="ggregory" due-to="Aryan Ganjoo, Gary Gregory" issue="CSV-330">CSVRecord.isConsistent() compares against the number of header columns when duplicate or empty header names are allowed.</action>
-      <action type="fix" dev="ggregory" due-to="simpleqt, Gary Gregory">Escape quote characters in the quoted null marker #644⁠.</action>
-      <action type="fix" dev="ggregory" due-to="Sergi Parpal, Tiefang Hu, Gary Gregory" issue="CSV-332">Keep the current line number at zero for empty input #646⁠.</action>
-      <action type="fix" dev="ggregory" due-to="Sergi Parpal, Gary Gregory">[javadoc] CSVPrinter.printRecords prints each simple object as a record- #650⁠.</action>
-      <action type="fix" dev="ggregory" due-to="Gary Gregory">Improve CSVParser throughput. In a JMH benchmark parsing 100,000 city records from a StringReader on OpenJDK 21, throughput reached 3.59x the rate at commit e6801f29 by default and 9.96x with UTF-8 byte tracking enabled.</action>
+      <action type="fix" dev="ggregory" due-to="Qiuye Wang, Tiefang Hu, Gary Gregory" issue="CSV-333">Close the CSVPrinter output after a flush failure, preserving the original failure and suppressing distinct close failures (#647).</action>
+      <action type="fix" dev="ggregory" due-to="Qiuye Wang, Tiefang Hu, Gary Gregory" issue="CSV-334">Close writers opened by CSVFormat.print(File, Charset) and CSVFormat.print(Path, Charset) if CSVPrinter construction fails (#649). Test that cleanup preserves the order of suppressed exceptions (#648).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Close builder-owned input resources when CSVParser initialization fails (#649).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Preserve parser initialization failures and close factory-owned streams after errors (#649).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Preserve JDBC LOB printing failures when stream cleanup throws the same exception (#649).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Preserve binary printing failures when Base64 finalization throws the same exception (#649).</action>
+      <action type="fix" dev="ggregory" due-to="Aryan Ganjoo, Gary Gregory" issue="CSV-330">Make CSVRecord.isConsistent() use the full header width even when duplicate or empty header names are allowed (#638).</action>
+      <action type="fix" dev="ggregory" due-to="simpleqt, Gary Gregory">Escape quote characters in the quoted null marker (#644).</action>
+      <action type="fix" dev="ggregory" due-to="Sergi Parpal, Tiefang Hu, Gary Gregory" issue="CSV-332">Keep the current line number at zero for empty input (#646).</action>
+      <action type="fix" dev="ggregory" due-to="Sergi Parpal, Gary Gregory">Clarify in the Javadoc that CSVPrinter.printRecords writes each scalar value as a separate record (#650).</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Correct the CSVParser.iterator() Javadoc to state that the iterator wraps IOException in UncheckedIOException.</action>
-      <action type="fix" dev="ggregory" due-to="Gary Gregory">Speed up CSVParser when processing escapes or ignoring surrounding spaces, and when tracking byte positions in ISO-8859-1 and UTF-16 input.</action>
-      <action type="fix" dev="ggregory" due-to="Valery Salas, Gary Gregory" issue="CSV-152">Clarify in the Javadoc that CSVRecord.isSet(int) and CSVRecord.isSet(String) return true for a present field with a null value (#652).</action>
-      <action type="fix" dev="ggregory" due-to="Aditya Pandey, Gary Gregory">Make CSV-141 and CSV-196 tests pass on Windows checkouts (#657).</action>
+      <action type="fix" dev="ggregory" due-to="Michael Newcomb, Valery Salas, Gary Gregory" issue="CSV-152">Clarify in the Javadoc that CSVRecord.isSet(int) and CSVRecord.isSet(String) return true for a present field with a null value (#652).</action>
       <action type="fix" dev="ggregory" due-to="w15115, Gary Gregory">Make CSVRecord.putIn(Map) throw NullPointerException for a null map even when no values are mapped (#658).</action>
       <action type="fix" dev="ggregory" due-to="w15115, Gary Gregory">Ensure equivalent CSVFormat instances compare equal and have the same hash code after setQuote(null) or setNullString(null) (#659).</action>
       <action type="fix" dev="ggregory" due-to="KK, Gary Gregory">Correct the Javadoc examples for reading Excel CSV headers and limiting JDBC result rows (#661).</action>
@@ -105,16 +98,21 @@
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Correct the Informix format descriptions in the Javadoc and document MongoDB TSV quoting limitations.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Clarify in the Javadoc when to close the parser, which headers cause IllegalArgumentException, and how the parser handles comment markers in multiline quoted fields.</action>
       <!-- ADD -->
-      <action type="add" dev="ggregory" due-to="Gary Gregory, Indy, Sylvia van Os" issue="CSV-307">Add an "Android Compatibility" section to the web site.</action>
-      <action type="add" dev="ggregory" due-to="Ruiqi Dong, Gary Gregory" issue="CSV-325">Add CSVParser.Builder.setByteOffset(long) (#604).</action>
-      <action type="add" dev="ggregory" due-to="Gary Gregory" issue="CSV-165">Omit quotes around an empty first field when printing a complete record with multiple fields in minimal quote mode.</action>
-      <!-- UPDATE --> 
-      <action type="update" dev="ggregory" due-to="Emmanuel Bourg">Replace commons-codec with java.util.Base64.</action>
-      <action type="update" dev="ggregory" due-to="Gary Gregory, Dependabot">Bump org.apache.commons:commons-parent from 85 to 108 #573, #595.</action>
-      <action type="update" dev="ggregory" due-to="Gary Gregory, Dependabot">[test] Bump com.opencsv:opencsv from 5.11.2 to 5.12.0 #558.</action>
-      <action type="update" dev="ggregory" due-to="Gary Gregory">Bump org.apache.commons:commons-lang3 from 3.18.0 to 3.22.0.</action>
-      <action type="update" dev="ggregory" due-to="Gary Gregory">Bump commons-io:commons-io from 2.20.0 to 2.22.0 #594.</action>
-      <action type="update" dev="ggregory" due-to="Gary Gregory">Base64-encoded fields written from InputStream values or JDBC Blob columns no longer wrap at 76 characters or include a trailing CRLF.</action>
+      <action type="add" dev="ggregory" due-to="Gary Gregory, Makarand Milind Hinge, Sylvia van Os" issue="CSV-307">Add an "Android Compatibility" section to the website.</action>
+      <action type="add" dev="ggregory" due-to="Ruiqi Dong, Gary Gregory" issue="CSV-325">Add CSVParser.Builder.setByteOffset(long) for byte tracking when the starting byte and character offsets differ. The byte offset defaults to the character offset (#604).</action>
+      <action type="add" dev="ggregory" due-to="Eldar Agalarov, Gary Gregory" issue="CSV-165">In minimal quote mode, omit quotes around an empty first field in a complete record with multiple fields. Empty Reader and InputStream values stay quoted. CSVPrinter.print(Object) quotes an empty first field immediately.</action>
+      <!-- UPDATE -->
+      <action type="update" dev="ggregory" due-to="Emmanuel Bourg">Replace commons-codec with java.util.Base64. Applications that relied on Commons CSV for a transitive Commons Codec dependency must now declare it directly.</action>
+      <action type="update" dev="ggregory" due-to="Gary Gregory, Dependabot">Bump org.apache.commons:commons-parent from 85 to 108.</action>
+      <action type="update" dev="ggregory" due-to="Gary Gregory, Dependabot">Bump com.opencsv:opencsv from 5.11.2 to 5.12.0 for benchmarks (#558).</action>
+      <action type="update" dev="ggregory" due-to="Gary Gregory">Bump org.apache.commons:commons-lang3 from 3.18.0 to 3.22.0 for tests and benchmarks.</action>
+      <action type="update" dev="ggregory" due-to="Gary Gregory">Bump commons-io:commons-io from 2.20.0 to 2.22.0.</action>
+      <action type="update" dev="ggregory" due-to="Gary Gregory">Write Base64-encoded fields from InputStream values and JDBC Blob columns without wrapping at 76 characters or appending a CRLF.</action>
+      <action type="update" dev="ggregory" due-to="agamal026, Gary Gregory">[test] Cover line breaks in automatically detected CSV headers (#640).</action>
+      <action type="update" dev="ggregory" due-to="Sharang Gupta, Gary Gregory">[test] Add the missing @Test annotation to CSVFormatTest.testEqualsSkipHeaderRecord() (#639).</action>
+      <action type="update" dev="ggregory" due-to="Aditya Pandey, Gary Gregory">[test] Make the CSV-141 and CSV-196 tests pass on Windows checkouts (#657).</action>
+      <action type="update" dev="ggregory" due-to="Gary Gregory">Improve CSVParser throughput and reduce allocations, including when tracking byte positions, processing escapes, or ignoring surrounding spaces.</action>
+      <action type="update" dev="ggregory" due-to="Gary Gregory">Reduce allocations when printing arrays and formatting CSV records in memory.</action>
     </release>
     <release version="1.14.1" date="2025-07-27" description="This is a feature and maintenance release. Java 8 or later is required.">
       <!-- FIX -->
